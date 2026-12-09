@@ -1,5 +1,20 @@
-import { http, refreshAuthToken, setAuthToken, USE_MOCK } from '@dvijok/shared/api/http.js'
+import {
+  ApiError,
+  http,
+  refreshAuthToken,
+  setAuthToken,
+  USE_MOCK as USE_DEV_MOCK
+} from '@dvijok/shared/api/http.js'
 import { mockOk } from '@dvijok/shared/api/mock.js'
+import { demoVisits } from '@/constants/demoVisits.js'
+import {
+  CLIENT_SANDBOX,
+  getSandboxBookingContact,
+  SANDBOX_PHONE,
+  SANDBOX_SESSION_KEY
+} from '@/constants/sandbox.js'
+
+const USE_MOCK = CLIENT_SANDBOX || USE_DEV_MOCK
 
 function clientUser(profile) {
   return {
@@ -38,6 +53,17 @@ const mockYourServices = [
     lastVisit: '2 июня 2026'
   }
 ]
+
+const sandboxBookingCode = import.meta.env.DVIJOK_SANDBOX_BOOKING_CODE
+const sandboxWorkshop = CLIENT_SANDBOX && sandboxBookingCode
+  ? {
+      id: 'dvijok-workshop',
+      name: 'DVIJOK',
+      logo: '/client/icons/logo.png',
+      description: 'Диагностика, техническое обслуживание и ремонт автомобилей.',
+      publicBookingCode: sandboxBookingCode
+    }
+  : null
 
 const mockAllServices = [
   {
@@ -242,6 +268,13 @@ export const authApi = {
   },
 
   async restoreSession() {
+    if (CLIENT_SANDBOX && sessionStorage.getItem(SANDBOX_SESSION_KEY) === '1') {
+      const bookingContact = getSandboxBookingContact()
+      return {
+        token: 'test-client-session',
+        user: { id: 1, name: bookingContact.name, phone: SANDBOX_PHONE, email: '', bookingContact }
+      }
+    }
     if (USE_MOCK) throw new Error('Mock client session is not persistent')
     const token = await refreshAuthToken()
     const profile = await http.get('/client-auth/me')
@@ -255,6 +288,7 @@ export const authApi = {
   },
 
   async logout() {
+    if (CLIENT_SANDBOX) sessionStorage.removeItem(SANDBOX_SESSION_KEY)
     if (USE_MOCK) return mockOk({ success: true })
     return http.post('/client-auth/logout')
   }
@@ -264,9 +298,10 @@ export const servicesApi = {
   async list(params = {}) {
     if (USE_MOCK) {
       const query = params.query || ''
+      const yourServices = sandboxWorkshop ? [sandboxWorkshop, ...mockYourServices] : mockYourServices
       return mockOk({
         city: 'г. Казань',
-        yours: mockYourServices.filter(item => matchesService(item, query)),
+        yours: yourServices.filter(item => matchesService(item, query)),
         all: mockAllServices.filter(item => matchesService(item, query))
       })
     }
@@ -286,25 +321,52 @@ export const branchesApi = {
   }
 }
 
+async function publicBookingRequest(code, suffix = '', { params, payload } = {}) {
+  const path = `/public-booking/${encodeURIComponent(code)}${suffix}`
+  if (!CLIENT_SANDBOX) {
+    return payload ? http.post(path, payload) : http.get(path, { params })
+  }
+
+  if (!sandboxBookingCode || code !== sandboxBookingCode) {
+    throw new Error('В тестовом кабинете недоступна запись в этот автосервис')
+  }
+  const url = new URL(`/api/v1${path}`, window.location.origin)
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined) url.searchParams.set(key, value)
+  }
+  const response = await fetch(url, {
+    credentials: 'omit',
+    redirect: 'error',
+    ...(payload && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+  })
+  const data = await response.json()
+  if (!response.ok) throw new ApiError('Не удалось выполнить запись', { status: response.status, data })
+  return data
+}
+
 export const bookingApi = {
   async publicContext(code) {
-    return http.get(`/public-booking/${encodeURIComponent(code)}`)
+    return publicBookingRequest(code)
   },
 
   async publicOptions(code) {
-    return http.get(`/public-booking/${encodeURIComponent(code)}/options`)
+    return publicBookingRequest(code, '/options')
   },
 
   async publicAvailability(code, params = {}) {
-    return http.get(`/public-booking/${encodeURIComponent(code)}/availability`, { params })
+    return publicBookingRequest(code, '/availability', { params })
   },
 
   async publicCreate(code, payload) {
-    return http.post(`/public-booking/${encodeURIComponent(code)}`, payload)
+    return publicBookingRequest(code, '', { payload })
   },
 
   async publicSpecialists(code) {
-    return http.get(`/public-booking/${encodeURIComponent(code)}/specialists`)
+    return publicBookingRequest(code, '/specialists')
   },
 
   async options(params = {}) {
@@ -531,11 +593,22 @@ const mockBots = [
   { id: 'max', label: '@BOT_max', icon: '/client/icons/my-car/max.png', href: '#' }
 ]
 
+// Preserve the original test plates even if someone edits the local test garage.
+const sandboxPlates = new Map(mockCars.map(({ id, plate, plateType }) => [id, { plate, plateType }]))
+
 export const carsApi = {
   async list() {
     if (USE_MOCK) {
       return mockOk({
-        cars: mockCars,
+        cars: CLIENT_SANDBOX
+          ? mockCars.map(car => ({
+              ...car,
+              bookingPlate: sandboxPlates.get(car.id) || {
+                plate: `TEST${car.id.slice(-10)}`,
+                plateType: 'foreign'
+              }
+            }))
+          : mockCars,
         bots: mockBots
       })
     }
@@ -674,6 +747,25 @@ const mockHistoryItems = [
 
 export const historyApi = {
   async list(params = {}) {
+    if (CLIENT_SANDBOX) {
+      return mockOk({
+        items: demoVisits.map(({ month, title, master, datetime, amount, orderNumber }) => ({
+          id: orderNumber,
+          title,
+          master,
+          datetime,
+          amount,
+          orderNumber,
+          monthLabel: month,
+          status: 'completed',
+          carBrand: 'BMW 320i',
+          carPlate: 'Т 375 СТ 00',
+          serviceName: 'Движок · Демо',
+          serviceAddress: '',
+          orderReady: true
+        }))
+      })
+    }
     if (USE_MOCK) {
       return mockOk({ items: mockHistoryItems })
     }
@@ -681,6 +773,15 @@ export const historyApi = {
   },
 
   async document(orderId) {
+    if (CLIENT_SANDBOX) {
+      const visit = demoVisits.find(item => item.orderNumber === orderId)
+      if (!visit) throw new Error('Тестовый заказ-наряд не найден')
+      const response = await fetch(`${import.meta.env.BASE_URL}demo-documents/${visit.file}`, {
+        credentials: 'omit'
+      })
+      if (!response.ok) throw new Error('Не удалось открыть тестовый заказ-наряд')
+      return response
+    }
     if (USE_MOCK) return null
     return http.raw(`/client-portal/ui/history/${orderId}/document`)
   }

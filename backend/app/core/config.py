@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Значение-плейсхолдер: запрещено в production.
@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     # Корень клиентского приложения. Локальный Quasar frontend опубликован под /client.
     PUBLIC_CLIENT_BASE_URL: str = "http://localhost:9001/client"
+    # Optional shortcut to the public preview with sample data. Not a login credential.
+    PUBLIC_CLIENT_DEMO_PHONE: str = ""
     SCHEDULE_TIMEZONE: str = "Europe/Moscow"
     SCHEDULE_SLOT_STEP_MINUTES: int = 30
     DEFAULT_APPOINTMENT_DURATION_MINUTES: int = 60
@@ -62,6 +64,15 @@ class Settings(BaseSettings):
         "http://localhost:9000",
         "http://localhost:9001",
     ]
+
+    # Optional analysis integration. Recordings are only sent when explicitly enabled.
+    CALL_CENTER_AI_KEY: str = ""
+    CALL_CENTER_TRANSCRIPTION_MODEL: str = "gpt-4o-mini-transcribe"
+    CALL_CENTER_ANALYSIS_MODEL: str = "gpt-4o-mini"
+
+    # Separate Fernet key. A profile stores encrypted Avito credentials at rest.
+    AVITO_CREDENTIAL_KEY: SecretStr = SecretStr("")
+    AVITO_POLL_INTERVAL_SECONDS: float = 25.0
 
     # Первичный администратор (scripts/seed.py)
     FIRST_ADMIN_EMAIL: str = "admin@komit.ru"

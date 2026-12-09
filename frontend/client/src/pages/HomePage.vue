@@ -1,6 +1,8 @@
 <template>
   <q-page class="home">
-    <ClientHeader :title="headerTitle" :subtitle="headerSubtitle" />
+    <ClientHeader :title="headerTitle" :subtitle="headerSubtitle">
+      <HomeTabs v-model="tab" class="home__tabs--desktop" />
+    </ClientHeader>
 
     <div class="home__body">
       <q-tab-panels v-model="tab" animated swipeable class="home__panels">
@@ -24,7 +26,7 @@
       />
     </div>
 
-    <HomeTabs v-model="tab" />
+    <HomeTabs v-model="tab" class="home__tabs--mobile" />
   </q-page>
 </template>
 
@@ -34,6 +36,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth.js'
 import { clientTabs } from '@/constants/navigation.js'
+import { CLIENT_SANDBOX } from '@/constants/sandbox.js'
 import BookPanel from '@/components/home/BookPanel.vue'
 import CarPanel from '@/components/home/CarPanel.vue'
 import CookiesBanner from '@/components/home/CookiesBanner.vue'
@@ -87,6 +90,7 @@ const headerTitle = computed(() => {
 })
 
 const headerSubtitle = computed(() => {
+  if (CLIENT_SANDBOX) return 'Тестовый кабинет'
   if (tab.value === 'car') return greeting.value
   return ''
 })

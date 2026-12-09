@@ -234,9 +234,7 @@ class CrmService:
             description=order.comment or "",
             date=scheduled_date,
             time=scheduled_time,
-            appointment_master_id=(
-                order.mechanic.user_id if order.mechanic is not None else None
-            ),
+            appointment_master_id=(order.mechanic.user_id if order.mechanic is not None else None),
             marker_id=order.marker_id,
             marker_color=order.marker.color if order.marker else None,
             source=order.source,
@@ -251,7 +249,9 @@ class CrmService:
             mileage=(
                 order.mileage
                 if order.mileage is not None
-                else vehicle.mileage if vehicle is not None else None
+                else vehicle.mileage
+                if vehicle is not None
+                else None
             ),
             amount=order.total_amount,
             services=[item.description for item in order.items],
@@ -350,7 +350,13 @@ class CrmService:
             raise BusinessRuleError("Дата и время записи указаны некорректно")
         return parsed.replace(tzinfo=ZoneInfo(settings.SCHEDULE_TIMEZONE))
 
-    async def _sync_reservation(self, order: Order, data: CrmOrderWrite) -> Order:
+    async def _sync_reservation(
+        self,
+        order: Order,
+        data: CrmOrderWrite,
+        *,
+        allowed_mechanic_ids: set[int] | None = None,
+    ) -> Order:
         schedule = ScheduleService(ScheduleRepository(self.session, self.organization_id))
         existing = await schedule.repo.get_slot_by_order(order.id)
 
@@ -378,6 +384,7 @@ class CrmService:
                 service_id=None,
                 duration_minutes=duration,
                 exclude_slot_id=existing.id if existing is not None else None,
+                allowed_mechanic_ids=allowed_mechanic_ids,
             )
             selected_start = start.astimezone(ZoneInfo(settings.SCHEDULE_TIMEZONE))
             mechanic_id = next(
@@ -392,6 +399,8 @@ class CrmService:
             if mechanic_id is None:
                 raise BusinessRuleError("На выбранное время нет свободного мастера")
 
+        if allowed_mechanic_ids is not None and mechanic_id not in allowed_mechanic_ids:
+            raise BusinessRuleError("Выберите мастера выбранного филиала")
         if existing is not None:
             await schedule.repo.delete_slot(existing)
         await schedule.reserve(
@@ -474,17 +483,27 @@ class CrmService:
         await self.session.flush()
         return vehicle
 
-    async def create(self, data: CrmOrderWrite) -> CrmOrderRead:
+    async def create(
+        self,
+        data: CrmOrderWrite,
+        *,
+        selected_client: Client | None = None,
+        allowed_mechanic_ids: set[int] | None = None,
+    ) -> CrmOrderRead:
         if data.status == OrderStatus.DONE:
             raise BusinessRuleError(
                 "Новый заказ нельзя сразу завершить: сначала оформите заказ-наряд"
             )
-        client = await self._new_client(data) if self._has_client_data(data) else None
+        client = selected_client
+        if client is None and self._has_client_data(data):
+            client = await self._new_client(data)
         vehicle = (
             await self._new_vehicle(data, client.id if client else None)
             if self._has_vehicle_data(data)
             else None
         )
+        if selected_client and vehicle and vehicle.client_id not in {None, selected_client.id}:
+            raise BusinessRuleError("Автомобиль относится к другому клиенту")
         if client is not None and vehicle is not None and vehicle.client_id is None:
             vehicle.client_id = client.id
         order = await self.orders.create(
@@ -504,7 +523,9 @@ class CrmService:
         if data.status != OrderStatus.NEW:
             order = await self.orders.change_status(order.id, data.status)
         if "reserve_slot" in data.model_fields_set:
-            order = await self._sync_reservation(order, data)
+            order = await self._sync_reservation(
+                order, data, allowed_mechanic_ids=allowed_mechanic_ids
+            )
         return self._read(order)
 
     async def _load_for_update(self, order_id: int) -> Order:

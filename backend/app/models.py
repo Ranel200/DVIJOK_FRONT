@@ -6,9 +6,18 @@ Alembic autogenerate). Импортировать этот модуль в alemb
 """
 
 from app.modules.auth.models import StaffLoginEvent, StaffRefreshSession
+from app.modules.avito.models import AvitoChat, AvitoMessage, AvitoProfile
+from app.modules.call_center.models import Call, CallRecording, TelephonySettings
 from app.modules.client_auth.models import ClientAccount, ClientRefreshSession
 from app.modules.client_vehicles.models import ClientVehicle
-from app.modules.clients.models import Client
+from app.modules.clients.models import Client, ClientPhone
+from app.modules.dashboard.models import (
+    AccountingSync,
+    JourneyLink,
+    OrderMilestone,
+    OrderStatusEvent,
+    Settlement,
+)
 from app.modules.employees.models import EmployeeDocument
 from app.modules.inventory.models import InventoryItem, StockMovement
 from app.modules.mechanics.models import Mechanic
@@ -30,7 +39,15 @@ from app.shared.base_model import Base
 
 __all__ = [
     "Base",
+    "AccountingSync",
+    "JourneyLink",
+    "OrderMilestone",
+    "OrderStatusEvent",
+    "Settlement",
     "Organization",
+    "AvitoProfile",
+    "AvitoChat",
+    "AvitoMessage",
     "OrganizationReferral",
     "StaffRefreshSession",
     "StaffLoginEvent",
@@ -44,6 +61,10 @@ __all__ = [
     "ClientMessengerLinkToken",
     "NotificationDelivery",
     "Client",
+    "ClientPhone",
+    "Call",
+    "CallRecording",
+    "TelephonySettings",
     "Vehicle",
     "Service",
     "Order",

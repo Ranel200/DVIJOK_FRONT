@@ -26,7 +26,10 @@ export const STAFF_ROLE_LABELS = Object.fromEntries(
 
 export const STAFF_ACCESS_OPTIONS = [
   { key: 'schedule', label: 'Расписание' },
+  { key: 'dashboard', label: 'Дашборд' },
   { key: 'crm', label: 'CRM' },
+  { key: 'avito', label: 'Авито' },
+  { key: 'call-center', label: 'Колл-центр' },
   { key: 'services', label: 'Услуги' },
   { key: 'tasks', label: 'Задачник' },
   { key: 'qr', label: 'QR-код' },
@@ -48,6 +51,7 @@ export function editableStaffAccessOptions(roleKey) {
   const isAdministrator = isAdministratorRole(normalizedRoleKey)
   return STAFF_ACCESS_OPTIONS.filter(item => {
     if (item.key === 'settings') return false
+    if (['dashboard', 'avito', 'call-center'].includes(item.key)) return isAdministrator
     if (item.key === 'qr') {
       return (
         isAdministrator ||

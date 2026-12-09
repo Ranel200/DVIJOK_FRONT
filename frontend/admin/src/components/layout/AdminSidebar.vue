@@ -1,5 +1,12 @@
 <template>
-  <q-drawer :width="233" :breakpoint="0" :model-value="true" class="admin-sidebar-drawer">
+  <q-drawer
+    :width="233"
+    :breakpoint="767"
+    :model-value="modelValue"
+    show-if-above
+    class="admin-sidebar-drawer"
+    @update:model-value="emit('update:modelValue', $event)"
+  >
     <div class="admin-sidebar">
       <div class="admin-sidebar__logo">
         <img src="/admin/icons/auth/logo.png" alt="DVIJOK" />
@@ -20,7 +27,8 @@
           >
             <router-link :to="item.to" class="admin-sidebar__link">
               <span class="admin-sidebar__icon">
-                <img :src="item.icon" alt="" />
+                <q-icon v-if="item.materialIcon" :name="item.materialIcon" size="24px" aria-hidden="true" />
+                <img v-else :src="item.icon" alt="" />
               </span>
               <span class="admin-sidebar__label">{{ item.label }}</span>
             </router-link>
@@ -71,6 +79,9 @@ import { STAFF_ACCESS_KEYS } from '@/constants/staff.js'
 import { getInitials, getShortName } from '@/utils/name.js'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
+
+defineProps({ modelValue: Boolean })
+const emit = defineEmits(['update:modelValue'])
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -159,6 +170,21 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+@media (max-width: 767px) {
+  .admin-sidebar {
+    overflow-y: auto;
+  }
+
+  .admin-sidebar .admin-sidebar__nav {
+    flex: 1 0 auto;
+  }
+
+  .admin-sidebar .admin-sidebar__list {
+    padding-top: 0;
+    height: auto;
+  }
+}
+
 .admin-sidebar-drawer {
   background-color: var(--dvijok-bg-dark);
   border-right: none;
@@ -189,6 +215,8 @@ onBeforeUnmount(() => {
   flex: 1;
   width: 100%;
   min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
 .admin-sidebar__list {
@@ -196,7 +224,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   padding: 55px 0 0;
   list-style: none;
@@ -253,6 +281,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   width: 26px;
   height: 26px;
+  color: var(--dvijok-white);
 
   img {
     width: 100%;

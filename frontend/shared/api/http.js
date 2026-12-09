@@ -11,6 +11,13 @@ export const USE_MOCK =
 
 const baseURL = runtimeEnv.QCLI_API_BASE_URL ?? runtimeEnv.VITE_API_BASE_URL ?? '/api/v1'
 
+function apiURL(path) {
+  if (import.meta.env.DVIJOK_CLIENT_SANDBOX === true) {
+    throw new Error('Production API is unavailable in the test client')
+  }
+  return new URL(`${baseURL}${path}`, window.location.origin)
+}
+
 export class ApiError extends Error {
   constructor(message, { status, data } = {}) {
     super(message)
@@ -41,7 +48,7 @@ export function configureAuthFlow({ refresh, publicPaths } = {}) {
 
 export async function refreshAuthToken() {
   if (!refreshPromise) {
-    const url = new URL(`${baseURL}${refreshPath}`, window.location.origin)
+    const url = apiURL(refreshPath)
 
     refreshPromise = (async () => {
       const response = await fetch(url, {
@@ -74,7 +81,7 @@ export async function refreshAuthToken() {
 }
 
 async function request(method, path, { params, body, headers } = {}) {
-  const url = new URL(`${baseURL}${path}`, window.location.origin)
+  const url = apiURL(path)
 
   if (params) {
     for (const [key, value] of Object.entries(params)) {
@@ -134,7 +141,7 @@ async function request(method, path, { params, body, headers } = {}) {
 }
 
 async function requestRaw(method, path, { params, body, headers } = {}) {
-  const url = new URL(`${baseURL}${path}`, window.location.origin)
+  const url = apiURL(path)
 
   if (params) {
     for (const [key, value] of Object.entries(params)) {
@@ -176,7 +183,7 @@ async function requestRaw(method, path, { params, body, headers } = {}) {
 }
 
 async function requestForm(method, path, formData, { params, headers } = {}) {
-  const url = new URL(`${baseURL}${path}`, window.location.origin)
+  const url = apiURL(path)
 
   if (params) {
     for (const [key, value] of Object.entries(params)) {

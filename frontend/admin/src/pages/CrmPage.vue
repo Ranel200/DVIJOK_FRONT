@@ -78,7 +78,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AdminHeader from '@/components/layout/AdminHeader.vue'
 import CrmDealsList from '@/components/crm/CrmDealsList.vue'
 import CrmKanbanBoard from '@/components/crm/CrmKanbanBoard.vue'
@@ -89,6 +90,8 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import SuccessModal from '@/components/ui/SuccessModal.vue'
 import { crmApi } from '@/api/index.js'
 import { CRM_STATUS_LIST, filterCrmDeals, formatCrmOrderNumber } from '@/constants/crm.js'
+
+const route = useRoute()
 
 const tabs = [
   { label: 'Канбан', value: 'kanban' },
@@ -309,6 +312,16 @@ async function onSaveOrder(draft) {
     orderSaving.value = false
   }
 }
+
+watch(() => route.query.order, async id => {
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) return
+  try {
+    const order = await crmApi.getOrder(Number(id))
+    if (route.query.order === id) onOpenOrder(order)
+  } catch {
+    // The existing CRM list remains available if an order was removed.
+  }
+}, { immediate: true })
 
 onMounted(async () => {
   crmMounted = true

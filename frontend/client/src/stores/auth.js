@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi } from '@/api/index.js'
+import { CLIENT_SANDBOX } from '@/constants/sandbox.js'
 import { configureAuthFlow, setAuthToken } from '@dvijok/shared/api/http.js'
 
 configureAuthFlow({
@@ -21,25 +22,29 @@ export const useAuthStore = defineStore('auth', () => {
     setAuthToken(null)
   }
 
+  function applySession(session) {
+    token.value = session.token
+    user.value = session.user
+    if (!CLIENT_SANDBOX) setAuthToken(session.token)
+  }
+
   async function init() {
     if (initialized) return
     initialized = true
     try {
-      const session = await authApi.restoreSession()
-      token.value = session.token
-      user.value = session.user
-      setAuthToken(session.token)
+      applySession(await authApi.restoreSession())
     } catch {
       clearSession()
     }
   }
 
   async function login(credentials) {
-    const session = await authApi.verifyOtp(credentials)
-    token.value = session.token
-    user.value = session.user
-    setAuthToken(session.token)
-    return session.user
+    applySession(await authApi.verifyOtp(credentials))
+    return user.value
+  }
+
+  async function restoreSandbox() {
+    if (CLIENT_SANDBOX) applySession(await authApi.restoreSession())
   }
 
   async function logout() {
@@ -70,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession,
     init,
     login,
+    restoreSandbox,
     logout,
     updateProfile
   }

@@ -119,6 +119,19 @@ async def test_otp_happy_path_issues_tokens(ca_client):
     assert me.json()["consent_marketing"] is True
 
 
+async def test_production_local_provider_does_not_claim_to_send_code(ca_client, monkeypatch):
+    monkeypatch.setattr(settings, "ENV", "production")
+    monkeypatch.setattr(settings, "OTP_PROVIDER", "local")
+
+    response = await ca_client.post(
+        f"{API}/client-auth/otp/request",
+        json={"phone": "+79990001999", "purpose": "login"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["message"] == "Подтверждение номера звонком временно недоступно"
+
+
 async def test_login_unknown_phone_rejected_before_provider_call(ca_client, monkeypatch):
     calls = 0
 

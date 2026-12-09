@@ -47,7 +47,12 @@ function serveLandingDocs() {
   }
 }
 
-export default defineConfig((/* ctx */) => {
+export default defineConfig((ctx) => {
+  const sandbox = process.env.DVIJOK_CLIENT_SANDBOX === '1'
+  const sandboxBookingCode = sandbox ? process.env.DVIJOK_SANDBOX_BOOKING_CODE || '' : ''
+  if (sandboxBookingCode && !/^[A-Za-z0-9_-]{16}$/.test(sandboxBookingCode)) {
+    throw new Error('DVIJOK_SANDBOX_BOOKING_CODE must be a public workshop booking code')
+  }
   return {
     // app boot file (/src/boot)
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
@@ -62,13 +67,16 @@ export default defineConfig((/* ctx */) => {
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#build
     build: {
       // available values: 'hash', 'history'
-      vueRouterMode: 'history',
-      publicPath: '/client/',
+      vueRouterMode: sandbox ? 'hash' : 'history',
+      publicPath: sandbox ? '/client/test/' : '/client/',
+      distDir: sandbox ? 'dist/test' : 'dist/spa',
+      defineEnv: { DVIJOK_CLIENT_SANDBOX: sandbox, DVIJOK_SANDBOX_BOOKING_CODE: sandboxBookingCode },
       extendViteConf(viteConf) {
         viteConf.plugins = [...(viteConf.plugins || []), serveLandingDocs()]
       },
       env: {
-        clientPrefix: 'VITE_'
+        clientPrefix: 'VITE_',
+        file: ctx.dev ? '.env.dev.local' : undefined
       }
     },
 

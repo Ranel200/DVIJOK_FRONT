@@ -34,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (isOwner.value) return true
     if (!STAFF_ACCESS_KEYS.includes(permission)) return false
     if (permission === 'settings') return false
+    if (['dashboard', 'avito', 'call-center'].includes(permission) && !isAdministrator.value) return false
     if (
       permission === 'qr' &&
       !isAdministrator.value &&

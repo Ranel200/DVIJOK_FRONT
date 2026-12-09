@@ -3,6 +3,7 @@
     v-if="bookingService"
     :service-id="bookingService.id"
     :service-name="bookingService.name"
+    :public-booking-code="bookingService.publicBookingCode"
     @close="bookingService = null"
     @complete="onBookingComplete"
     @go-to-car="onGoToCar"
@@ -10,7 +11,7 @@
   />
 
   <div v-else class="book-panel">
-    <AppBlock title="Найдите автосервис">
+    <AppBlock title="Найдите автосервис" class="book-panel__search-block">
       <BaseInput
         v-model="query"
         class="book-panel__search"

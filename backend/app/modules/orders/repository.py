@@ -50,7 +50,7 @@ class OrderRepository(BaseRepository[Order]):
             )
             .order_by(Order.id.desc())
             .limit(1)
-            .with_for_update()
+            .with_for_update(of=Order)
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 

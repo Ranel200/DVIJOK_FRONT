@@ -268,6 +268,7 @@ class ScheduleService:
         service_id: int | None,
         duration_minutes: int | None,
         exclude_slot_id: int | None = None,
+        allowed_mechanic_ids: set[int] | None = None,
     ) -> AvailabilitySuggestions:
         requested_mechanic_id = mechanic_id
         mechanic_id = await self._visible_mechanic_id(mechanic_id)
@@ -294,12 +295,18 @@ class ScheduleService:
         if duration < 1 or duration > 1440:
             raise BusinessRuleError("Некорректная длительность записи")
 
-        mechanics_stmt = select(Mechanic).options(selectinload(Mechanic.user)).where(
-            Mechanic.organization_id == self.organization_id,
-            Mechanic.is_active.is_(True),
+        mechanics_stmt = (
+            select(Mechanic)
+            .options(selectinload(Mechanic.user))
+            .where(
+                Mechanic.organization_id == self.organization_id,
+                Mechanic.is_active.is_(True),
+            )
         )
         if mechanic_id is not None:
             mechanics_stmt = mechanics_stmt.where(Mechanic.id == mechanic_id)
+        if allowed_mechanic_ids is not None:
+            mechanics_stmt = mechanics_stmt.where(Mechanic.id.in_(allowed_mechanic_ids))
         mechanics = list((await self.session.execute(mechanics_stmt)).scalars().all())
         if requested_mechanic_id is not None and not mechanics:
             raise NotFoundError("Мастер не найден")

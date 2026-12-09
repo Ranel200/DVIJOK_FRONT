@@ -42,10 +42,28 @@ const routes = [
         meta: { title: 'Расписание', requiresAuth: true }
       },
       {
+        path: 'dashboard',
+        name: 'dashboard',
+        component: () => import('@/pages/DashboardPage.vue'),
+        meta: { title: 'Дашборд', requiresAuth: true }
+      },
+      {
         path: 'crm',
         name: 'crm',
         component: () => import('@/pages/CrmPage.vue'),
         meta: { title: 'Заказы', requiresAuth: true }
+      },
+      {
+        path: 'avito',
+        name: 'avito',
+        component: () => import('@/pages/AvitoPage.vue'),
+        meta: { title: 'Авито', requiresAuth: true }
+      },
+      {
+        path: 'call-center',
+        name: 'call-center',
+        component: () => import('@/pages/CallCenterPage.vue'),
+        meta: { title: 'Колл-центр', requiresAuth: true }
       },
       {
         path: 'services',

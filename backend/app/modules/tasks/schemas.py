@@ -53,6 +53,10 @@ class TaskRead(TaskModel):
     employee: TaskEmployee
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
+    call_id: int | None = Field(default=None, alias="callId")
+    callback_due_at: datetime | None = Field(default=None, alias="callbackDueAt")
+    journey_key: str | None = Field(default=None, alias="journeyKey")
+    action_due_at: datetime | None = Field(default=None, alias="actionDueAt")
 
 
 class TaskTodaySummary(TaskModel):

@@ -11,6 +11,8 @@
         <h1 class="client-header__title">{{ title }}</h1>
       </div>
 
+      <slot />
+
       <button
         v-if="showSettingsButton"
         type="button"

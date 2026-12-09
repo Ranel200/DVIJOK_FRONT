@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.exceptions import BusinessRuleError, NotFoundError
 from app.modules.clients.models import Client
 from app.modules.clients.repository import ClientRepository
+from app.modules.dashboard.models import OrderStatusEvent
 from app.modules.inventory.models import InventoryItem
 from app.modules.mechanics.models import Mechanic
 from app.modules.notifications.service import NotificationService
@@ -172,7 +173,7 @@ class OrderService:
                 Order.id == order_id,
                 Order.organization_id == self.organization_id,
             )
-            .with_for_update()
+            .with_for_update(of=Order)
         )
         order = (await self.session.execute(stmt)).scalar_one_or_none()
         if order is None:
@@ -502,6 +503,13 @@ class OrderService:
         validate_transition: bool = True,
         require_completion_document: bool = True,
     ) -> Order:
+        locked = await self.session.scalar(
+            select(Order.id)
+            .where(Order.id == order_id, Order.organization_id == self.organization_id)
+            .with_for_update()
+        )
+        if locked is None:
+            raise NotFoundError("Заказ не найден")
         order = await self.get(order_id)
         if new_status == order.status:
             return order
@@ -514,6 +522,9 @@ class OrderService:
                 "Для перевода заказа в статус «Готово» сначала оформите заказ-наряд"
             )
         order.status = new_status
+        self.session.add(
+            OrderStatusEvent(order_id=order.id, status=new_status.value, occurred_at=_now())
+        )
         if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
             order.started_at = _now()
         if new_status == OrderStatus.DONE:
@@ -528,9 +539,7 @@ class OrderService:
     async def list_documents(self, order_id: int) -> list[OrderDocument]:
         return list((await self.get(order_id)).documents)
 
-    async def get_document(
-        self, order_id: int, document_id: int | None = None
-    ) -> OrderDocument:
+    async def get_document(self, order_id: int, document_id: int | None = None) -> OrderDocument:
         order = await self.get(order_id)
         if document_id is None:
             if not order.documents:

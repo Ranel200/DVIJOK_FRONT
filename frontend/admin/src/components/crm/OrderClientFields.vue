@@ -9,8 +9,8 @@
       layout="horizontal"
       label="ФИО"
       placeholder="Фамилия Имя Отчество"
-      :readonly="readonly"
-      :required="required && !readonly"
+      :readonly="readonly || lockClient"
+      :required="required && !readonly && !lockClient"
       required-message="Напишите ФИО клиента"
       block
     />
@@ -20,8 +20,8 @@
       label="Номер"
       placeholder="+7 000 000-00-00"
       mask="+7 ### ###-##-##"
-      :readonly="readonly"
-      :validate="required && !readonly ? phoneRule : null"
+      :readonly="readonly || lockClient"
+      :validate="required && !readonly && !lockClient ? phoneRule : null"
       block
     />
     <BaseField
@@ -29,7 +29,7 @@
       layout="horizontal"
       label="Почта"
       placeholder="Электронная почта"
-      :readonly="readonly"
+      :readonly="readonly || lockClient"
       block
     />
     <BaseField
@@ -97,6 +97,7 @@ defineProps({
     type: Array,
     default: () => []
   },
+  lockClient: Boolean,
   readonly: {
     type: Boolean,
     default: false

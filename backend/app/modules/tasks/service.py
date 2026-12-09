@@ -7,7 +7,7 @@ import datetime as dt
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.modules.tasks.models import Task
 from app.modules.tasks.schemas import (
     TaskCreate,
@@ -53,6 +53,10 @@ class TaskService:
             employee=self._employee(task.assignee),
             created_at=task.created_at,
             updated_at=task.updated_at,
+            call_id=task.call_id,
+            callback_due_at=task.callback_due_at,
+            journey_key=task.journey_key,
+            action_due_at=task.action_due_at,
         )
 
     def _scope(self):
@@ -121,7 +125,14 @@ class TaskService:
             raise NotFoundError("Сотрудник не найден")
         return user.id
 
-    async def create(self, data: TaskCreate) -> TaskRead:
+    async def create(
+        self,
+        data: TaskCreate,
+        *,
+        journey_key: str | None = None,
+        action_due_at: dt.datetime | None = None,
+        action_key: str | None = None,
+    ) -> TaskRead:
         task = Task(
             organization_id=self.organization_id,
             title=data.title.strip(),
@@ -131,9 +142,15 @@ class TaskService:
             assignee_id=await self._assignee_id(data.employee),
             created_by_id=self.current_user.id,
             completed_at=dt.datetime.now(dt.UTC) if data.status == TaskStatus.DONE else None,
+            journey_key=journey_key,
+            action_due_at=action_due_at,
+            action_key=action_key,
         )
         self.session.add(task)
         await self.session.flush()
+        if journey_key is not None:
+            await self.session.refresh(task, ["assignee"])
+            return self._read(task)
         return self._read(await self._get(task.id))
 
     async def update(self, task_id: int, data: TaskUpdate) -> TaskRead:
@@ -143,6 +160,15 @@ class TaskService:
         if employee is not None:
             task.assignee_id = await self._assignee_id(TaskEmployee.model_validate(employee))
         old_status = task.status
+        if (
+            task.call_id
+            and old_status == TaskStatus.DONE
+            and payload.get("status", old_status) != old_status
+        ):
+            raise ConflictError("Назначьте новый срок перезвона в колл-центре")
+        if task.call_id and "deadline" in payload:
+            if payload["deadline"] != task.deadline:
+                raise ConflictError("Измените срок перезвона в колл-центре")
         for field, value in payload.items():
             setattr(task, field, value)
         if task.status == TaskStatus.DONE and old_status != TaskStatus.DONE:

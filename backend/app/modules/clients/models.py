@@ -5,11 +5,12 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Date, Enum, ForeignKey, Numeric, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, Date, Enum, ForeignKey, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.shared.base_model import Base, IntPKMixin, TimestampMixin
 from app.shared.enums import ClientType
+from app.shared.identifiers import normalize_phone
 
 if TYPE_CHECKING:
     from app.modules.orders.models import Order
@@ -24,6 +25,13 @@ class Client(Base, IntPKMixin, TimestampMixin):
     )
     full_name: Mapped[str] = mapped_column(String(255))
     phone: Mapped[str] = mapped_column(String(20), index=True)
+    normalized_phone: Mapped[str | None] = mapped_column(String(20), index=True)
+
+    @validates('phone')
+    def _normalize_phone(self, _key: str, phone: str) -> str:
+        self.normalized_phone = normalize_phone(phone)
+        return phone
+
     email: Mapped[str | None] = mapped_column(String(255))
     birth_date: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str | None] = mapped_column(Text)
@@ -47,3 +55,16 @@ class Client(Base, IntPKMixin, TimestampMixin):
         back_populates="client", cascade="all, delete-orphan"
     )
     orders: Mapped[list["Order"]] = relationship(back_populates="client")
+
+
+class ClientPhone(Base, IntPKMixin):
+    __tablename__ = "client_phones"
+    __table_args__ = (
+        UniqueConstraint("client_id", "normalized_phone", name="uq_client_phone_number"),
+    )
+
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    phone: Mapped[str] = mapped_column(String(48))
+    normalized_phone: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    label: Mapped[str] = mapped_column(String(120), default="")

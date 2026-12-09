@@ -1,7 +1,7 @@
 """Точка входа FastAPI: фабрика приложения, регистрация роутеров и middleware."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,13 +11,20 @@ import app.models  # noqa: F401
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.modules.auth.router import router as auth_router
+from app.modules.avito.router import router as avito_router
+from app.modules.avito.worker import AvitoWorker
+from app.modules.call_center.analysis import CallAnalysisWorker
+from app.modules.call_center.router import router as call_center_router
+from app.modules.call_center.router import webhook_router
 from app.modules.client_auth.router import router as client_auth_router
+from app.modules.client_portal.demo_router import router as client_demo_router
 from app.modules.client_portal.public_router import router as public_booking_router
 from app.modules.client_portal.router import frontend_router as client_frontend_router
 from app.modules.client_portal.router import router as client_portal_router
 from app.modules.client_vehicles.router import router as client_vehicles_router
 from app.modules.clients.router import router as clients_router
 from app.modules.crm.router import router as crm_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.employees.router import router as employees_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.mechanics.router import router as mechanics_router
@@ -44,6 +51,10 @@ ROUTERS = [
     users_router,
     employees_router,
     crm_router,
+    avito_router,
+    dashboard_router,
+    call_center_router,
+    webhook_router,
     clients_router,
     vehicles_router,
     services_router,
@@ -54,6 +65,7 @@ ROUTERS = [
     schedule_router,
     inventory_router,
     client_auth_router,
+    client_demo_router,
     public_booking_router,
     client_frontend_router,
     client_vehicles_router,
@@ -69,12 +81,25 @@ async def lifespan(_: FastAPI):
     dispatcher = NotificationDispatcher(async_session_factory)
     worker: asyncio.Task[None] | None = None
     if settings.NOTIFICATIONS_ENABLED:
-        worker = asyncio.create_task(
-            dispatcher.run_forever(), name="notification-outbox-worker"
+        worker = asyncio.create_task(dispatcher.run_forever(), name="notification-outbox-worker")
+    analysis = None
+    if settings.CALL_CENTER_AI_KEY:
+        analysis = asyncio.create_task(
+            CallAnalysisWorker(async_session_factory).run(), name="call-analysis"
         )
+    avito_worker = asyncio.create_task(
+        AvitoWorker(async_session_factory).run(), name="avito-worker"
+    )
     try:
         yield
     finally:
+        avito_worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await avito_worker
+        if analysis is not None:
+            analysis.cancel()
+            with suppress(asyncio.CancelledError):
+                await analysis
         if worker is not None:
             dispatcher.stop()
             await worker

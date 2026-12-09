@@ -1,5 +1,8 @@
 <template>
   <div class="car-panel">
+    <div v-if="cars.length" class="car-panel__garage">
+      <BaseButton color="blue2" size="sm" @click="onAddCar">+ Добавить автомобиль</BaseButton>
+    </div>
     <div ref="carouselRef" class="car-panel__carousel" @scroll="onCarouselScroll">
       <AppBlock
         v-for="car in cars"
@@ -66,7 +69,11 @@
     </div>
 
     <template v-if="activeCar">
-      <AppBlock v-if="activeCar.nextAppointment" variant="dark">
+      <AppBlock
+        v-if="activeCar.nextAppointment"
+        variant="dark"
+        class="car-panel__appointment-block"
+      >
         <div class="car-panel__appointment">
           <h2 class="car-panel__appointment-title">Ваша ближайшая запись</h2>
           <div class="car-panel__glass car-panel__appointment-card">
@@ -90,6 +97,7 @@
       </AppBlock>
 
       <AppBlock
+        class="car-panel__bots-block"
         title="Получайте уведомления в чат боте"
         subtitle="Напоминания о ТО, замене масла, статус ремонта и другое"
       >
@@ -108,7 +116,7 @@
         </div>
       </AppBlock>
 
-      <AppBlock variant="dark">
+      <AppBlock variant="dark" class="car-panel__maintenance">
         <div class="car-panel__data">
           <h2 class="car-panel__data-title">Данные и обслуживание</h2>
           <ul class="car-panel__data-list">
@@ -124,7 +132,12 @@
         </div>
       </AppBlock>
 
-      <AppBlock v-if="activeCar.repair" title="Статус ремонта" :subtitle="repairSubtitle">
+      <AppBlock
+        v-if="activeCar.repair"
+        class="car-panel__repair"
+        title="Статус ремонта"
+        :subtitle="repairSubtitle"
+      >
         <div class="car-panel__status" role="list">
           <div
             v-for="(status, index) in repairStatuses"

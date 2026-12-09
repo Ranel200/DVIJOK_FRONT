@@ -24,6 +24,7 @@
             block
             :error="Boolean(phoneError)"
             :error-message="phoneError"
+            @paste.capture="onPastePhone"
           />
 
           <div v-if="!isLogin" class="auth-form__consents">
@@ -119,7 +120,7 @@
       </form>
     </AppBlock>
 
-    <AppBlock variant="dark" :title="toggleTitle">
+    <AppBlock v-if="!CLIENT_SANDBOX" variant="dark" :title="toggleTitle">
       <BaseButton color="blue2" size="sm" block @click="goToggle">
         {{ toggleLabel }}
       </BaseButton>
@@ -148,6 +149,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCheckbox from '@/components/ui/BaseCheckbox.vue'
 import BaseField from '@/components/ui/BaseField.vue'
 import CodeInputs from '@/components/ui/CodeInputs.vue'
+import { CLIENT_SANDBOX, SANDBOX_PATH, SANDBOX_PHONE, SANDBOX_SESSION_KEY } from '@/constants/sandbox.js'
 import { useAuthStore } from '@/stores/auth.js'
 import { useStatusOverlayStore } from '@/stores/statusOverlay.js'
 
@@ -156,6 +158,9 @@ const router = useRouter()
 const authStore = useAuthStore()
 const REFERRAL_STORAGE_KEY = 'dvijok_client_referral'
 const GUEST_PHONE_STORAGE_KEY = 'dvijok_guest_phone'
+const devAutoVerifyPhone = import.meta.env.DEV
+  ? import.meta.env.VITE_DEV_AUTO_VERIFY_PHONE?.replace(/\D/g, '')
+  : undefined
 const overlay = useStatusOverlayStore()
 
 const form = reactive({
@@ -181,6 +186,7 @@ const toggleLabel = computed(() => (isLogin.value ? 'Зарегистриров�
 
 const formTitle = computed(() => {
   if (step.value === 'code') return 'Введите последние 4 цифры номера'
+  if (CLIENT_SANDBOX) return 'Вход в тестовый кабинет'
   if (isLogin.value) return 'Войдите в аккаунт через номер телефона'
   return 'Регистрация'
 })
@@ -192,13 +198,29 @@ const formSubtitle = computed(() => {
   return 'Получите доступ к личному кабинету сервиса'
 })
 
-function isPhoneComplete(phone) {
-  return String(phone || '').replace(/\D/g, '').length === 11
+function normalizePhone(value) {
+  const phone = String(value || '').trim()
+  if (!/^\+?[\d\s()-]+$/.test(phone)) return ''
+
+  const digits = phone.replace(/\D/g, '')
+  if (digits.length === 10 && !phone.startsWith('+')) return `+7${digits}`
+  if (/^[78]\d{10}$/.test(digits)) return `+7${digits.slice(1)}`
+  return ''
+}
+
+const normalizedPhone = computed(() => normalizePhone(form.phone))
+
+function onPastePhone(event) {
+  const phone = normalizePhone(event.clipboardData?.getData('text'))
+  if (!phone) return
+
+  event.preventDefault()
+  form.phone = phone.replace(/^(\+7)(\d{3})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3 $4 $5')
 }
 
 const canProceedName = computed(() => form.name.trim().length > 0)
 const canProceedPhone = computed(() => {
-  if (!isPhoneComplete(form.phone)) return false
+  if (!normalizedPhone.value) return false
   if (isLogin.value) return true
   return form.acceptTerms && form.consentPersonal && form.consentTransfer && form.consentMarketing
 })
@@ -252,24 +274,45 @@ async function onPrimaryAction() {
 
   if (step.value === 'phone') {
     if (!canProceedPhone.value || loading.value) return
+    const phone = normalizedPhone.value
+    const purpose = isLogin.value ? 'login' : 'registration'
     loading.value = true
     phoneError.value = ''
     try {
-      await authApi.requestCode({
-        phone: form.phone,
-        purpose: isLogin.value ? 'login' : 'registration',
+      if (purpose === 'login' && phone === SANDBOX_PHONE && (import.meta.env.PROD || CLIENT_SANDBOX)) {
+        sessionStorage.setItem(SANDBOX_SESSION_KEY, '1')
+        if (CLIENT_SANDBOX) {
+          await authStore.restoreSandbox()
+          await router.push({ name: 'home' })
+        } else {
+          window.location.assign(SANDBOX_PATH)
+        }
+        return
+      }
+      if (CLIENT_SANDBOX) {
+        phoneError.value = 'Введите тестовый номер +7 999 999 99 99'
+        return
+      }
+      const { debug_code: debugCode } = await authApi.requestCode({
+        phone,
+        purpose,
         acceptTerms: form.acceptTerms,
         consentPersonal: form.consentPersonal,
         consentTransfer: form.consentTransfer,
         consentMarketing: form.consentMarketing
       })
+      if (normalizedPhone.value !== phone || isLogin.value !== (purpose === 'login')) return
+      if (devAutoVerifyPhone === phone.replace(/\D/g, '') && /^\d{4}$/.test(debugCode ?? '')) {
+        await finishSignIn(phone, debugCode)
+        return
+      }
       form.code = ''
       step.value = 'code'
     } catch (error) {
       phoneError.value =
         error?.data?.message ||
         (typeof error?.data?.detail === 'string' ? error.data.detail : '') ||
-        'Не удалось отправить код. Попробуйте ещё раз.'
+        'Не удалось продолжить. Попробуйте ещё раз.'
     } finally {
       loading.value = false
     }
@@ -280,23 +323,26 @@ async function onPrimaryAction() {
 }
 
 async function onSubmit() {
-  if (form.code.length < 4) return
+  if (form.code.length < 4 || loading.value) return
   loading.value = true
   try {
-    await authStore.login({
-      phone: form.phone,
-      code: form.code,
-      name: form.name,
-      ...(sessionStorage.getItem(REFERRAL_STORAGE_KEY)
-        ? { referral_code: sessionStorage.getItem(REFERRAL_STORAGE_KEY) }
-        : {})
-    })
-    sessionStorage.removeItem(REFERRAL_STORAGE_KEY)
-    sessionStorage.removeItem(GUEST_PHONE_STORAGE_KEY)
-    await router.push({ name: 'home' })
+    await finishSignIn(normalizedPhone.value, form.code)
   } finally {
     loading.value = false
   }
+}
+
+async function finishSignIn(phone, code) {
+  const referralCode = sessionStorage.getItem(REFERRAL_STORAGE_KEY)
+  await authStore.login({
+    phone,
+    code,
+    name: form.name,
+    ...(referralCode ? { referral_code: referralCode } : {})
+  })
+  sessionStorage.removeItem(REFERRAL_STORAGE_KEY)
+  sessionStorage.removeItem(GUEST_PHONE_STORAGE_KEY)
+  await router.push({ name: 'home' })
 }
 </script>
 

@@ -21,6 +21,8 @@
       </div>
     </div>
 
+    <p v-if="stepError && step !== 3" class="booking-flow__error" role="alert">{{ stepError }}</p>
+
     <template v-if="step === 1">
       <form class="booking-flow__form" @submit.prevent="goNext">
         <div class="booking-flow__field">
@@ -144,6 +146,7 @@
         </button>
       </div>
 
+      <p v-if="stepError" class="booking-flow__error" role="alert">{{ stepError }}</p>
       <div class="booking-flow__actions">
         <BaseButton color="blue1" size="sm" @click="onSubmit">Дальше</BaseButton>
       </div>
@@ -162,13 +165,15 @@
       </div>
 
       <div class="booking-modal-actions">
-        <BaseButton color="green" size="sm" block @click="onConfirmBooking">
+        <p v-if="submitError" class="booking-modal-error" role="alert">{{ submitError }}</p>
+        <BaseButton color="green" size="sm" block :loading="submitting" @click="onConfirmBooking">
           Подтвердить запись
         </BaseButton>
         <BaseButton
           color="blue2"
           size="sm"
           class="booking-modal-actions__secondary"
+          :disable="submitting"
           @click="confirmOpen = false"
         >
           Вернуться
@@ -179,23 +184,27 @@
     <BaseModal v-model="successOpen" persistent>
       <div class="booking-modal-success">
         <p class="booking-modal-success__title">Вы успешно записаны!</p>
-        <p class="booking-modal-success__note">Ваша запись добавлена в раздел “Моё авто”</p>
+        <p v-if="bookingNumber" class="booking-modal-success__note">Номер записи {{ bookingNumber }}</p>
+        <p v-else class="booking-modal-success__note">Ваша запись добавлена в раздел “Моё авто”</p>
       </div>
 
-      <BaseButton color="blue2" size="sm" block @click="onGoToCar">Перейти</BaseButton>
+      <BaseButton color="blue2" size="sm" block @click="onGoToCar">
+        {{ isPublicBooking ? 'Готово' : 'Перейти' }}
+      </BaseButton>
     </BaseModal>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { bookingApi } from '@/api/index.js'
+import { bookingApi, carsApi } from '@/api/index.js'
 import AppBlock from '@/components/ui/AppBlock.vue'
 import ArrowIcon from '@/components/ui/ArrowIcon.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import ChevronIcon from '@/components/ui/ChevronIcon.vue'
+import { useAuthStore } from '@/stores/auth.js'
 
 const props = defineProps({
   serviceId: {
@@ -205,10 +214,15 @@ const props = defineProps({
   serviceName: {
     type: String,
     default: 'Автосервис'
+  },
+  publicBookingCode: {
+    type: String,
+    default: ''
   }
 })
 
 const emit = defineEmits(['close', 'complete', 'go-to-car', 'add-car'])
+const authStore = useAuthStore()
 
 const STEP_TITLES = ['Выберите параметры', 'Выберите мастера', 'Выберите дату и время']
 
@@ -260,10 +274,16 @@ const masters = ref([])
 const timeSlots = ref([])
 const availableDays = ref({})
 const availabilitySlots = ref([])
+const isPublicBooking = computed(() => Boolean(props.publicBookingCode))
+let availabilityRequest = 0
 
 const step = ref(1)
 const confirmOpen = ref(false)
 const successOpen = ref(false)
+const stepError = ref('')
+const submitError = ref('')
+const submitting = ref(false)
+const bookingNumber = ref('')
 const today = new Date()
 today.setHours(0, 0, 0, 0)
 
@@ -292,6 +312,10 @@ const serviceLabel = computed(
 
 const carLabel = computed(
   () => carOptions.value.find(item => item.value === form.carId)?.label || '—'
+)
+
+const selectedCar = computed(
+  () => carOptions.value.find(item => item.value === form.carId)?.vehicle
 )
 
 const masterLabel = computed(
@@ -325,7 +349,7 @@ const calendarCells = computed(() => {
     cells.push({
       day,
       iso,
-      available: available || isToday,
+      available: available || (!isPublicBooking.value && isToday),
       caption: isToday ? 'Сегодня' : monthGen.slice(0, 3),
       isToday
     })
@@ -376,6 +400,10 @@ function syncTimeSlotsForDate() {
 }
 
 function shiftMonth(delta) {
+  if (isPublicBooking.value) {
+    form.date = ''
+    form.time = ''
+  }
   const next = new Date(monthCursor.value.getFullYear(), monthCursor.value.getMonth() + delta, 1)
   monthCursor.value = next
 }
@@ -397,30 +425,86 @@ function onCarChange(value) {
 }
 
 function goNext() {
+  if (isPublicBooking.value && step.value === 1 && (!form.serviceId || !selectedCar.value)) {
+    stepError.value = 'Выберите услугу и автомобиль.'
+    return
+  }
   if (step.value < 3) step.value += 1
 }
 
 function onSubmit() {
+  if (isPublicBooking.value && (!form.date || !timeSlots.value.includes(form.time))) {
+    stepError.value = 'Выберите свободные дату и время.'
+    return
+  }
+  stepError.value = ''
+  submitError.value = ''
   confirmOpen.value = true
 }
 
 async function onConfirmBooking() {
-  await bookingApi.create({
-    shopId: props.serviceId,
-    shopName: props.serviceName,
-    ...form
-  })
-  confirmOpen.value = false
-  successOpen.value = true
+  if (submitting.value) return
+  submitting.value = true
+  submitError.value = ''
+  try {
+    if (isPublicBooking.value) {
+      const contact = authStore.user?.bookingContact
+      const vehicle = selectedCar.value
+      if (!contact || !vehicle?.bookingPlate) {
+        submitError.value = 'Данные тестового клиента или автомобиля недоступны.'
+        return
+      }
+      const booking = await bookingApi.publicCreate(props.publicBookingCode, {
+        serviceId: form.serviceId,
+        specialistId: form.masterId,
+        date: form.date,
+        time: form.time,
+        client: {
+          ...contact,
+          ...vehicle.bookingPlate,
+          brand: vehicle.brand,
+          model: vehicle.model,
+          consentPersonal: true,
+          consentTransfer: true
+        }
+      })
+      bookingNumber.value = booking.number
+    } else {
+      await bookingApi.create({ shopId: props.serviceId, shopName: props.serviceName, ...form })
+    }
+    confirmOpen.value = false
+    successOpen.value = true
+  } catch (error) {
+    submitError.value = error?.data?.message || 'Не удалось отправить запись. Попробуйте ещё раз.'
+    if (isPublicBooking.value && error?.status === 409) loadAvailability()
+  } finally {
+    submitting.value = false
+  }
 }
 
 function onGoToCar() {
   successOpen.value = false
   emit('complete', { shopId: props.serviceId, shopName: props.serviceName, ...form })
-  emit('go-to-car')
+  if (!isPublicBooking.value) emit('go-to-car')
 }
 
 async function loadOptions() {
+  if (isPublicBooking.value) {
+    const [options, staff, garage] = await Promise.all([
+      bookingApi.publicOptions(props.publicBookingCode),
+      bookingApi.publicSpecialists(props.publicBookingCode),
+      carsApi.list()
+    ])
+    serviceOptions.value = options.serviceOptions
+    carOptions.value = garage.cars
+      .filter(car => car.brand && car.model)
+      .map(car => ({ value: car.id, label: `${car.brand} ${car.model}`, vehicle: car }))
+    masters.value = [
+      { id: 'any', name: 'Любой мастер' },
+      ...staff.specialists.map(({ id, name, role }) => ({ id, name, subtitle: role }))
+    ]
+    return
+  }
   const data = await bookingApi.options({ shopId: props.serviceId })
   serviceOptions.value = data.serviceOptions
   carOptions.value = data.carOptions || []
@@ -432,16 +516,29 @@ async function loadOptions() {
 }
 
 async function loadAvailability() {
-  const data = await bookingApi.availability({
-    shopId: props.serviceId,
+  if (isPublicBooking.value && (step.value !== 3 || !form.serviceId)) return
+  const request = ++availabilityRequest
+  const params = {
     year: monthCursor.value.getFullYear(),
     month: monthCursor.value.getMonth(),
-    serviceId: form.serviceId || undefined,
-    masterId: form.masterId
-  })
-  availableDays.value = data.days
-  availabilitySlots.value = data.slots || []
-  syncTimeSlotsForDate()
+    serviceId: form.serviceId || undefined
+  }
+  if (isPublicBooking.value) {
+    availableDays.value = {}
+    availabilitySlots.value = []
+    timeSlots.value = []
+  }
+  try {
+    const data = isPublicBooking.value
+      ? await bookingApi.publicAvailability(props.publicBookingCode, { ...params, specialistId: form.masterId })
+      : await bookingApi.availability({ ...params, shopId: props.serviceId, masterId: form.masterId })
+    if (request !== availabilityRequest) return
+    availableDays.value = data.days
+    availabilitySlots.value = data.slots || []
+    syncTimeSlotsForDate()
+  } catch {
+    if (request === availabilityRequest) stepError.value = 'Не удалось загрузить свободное время.'
+  }
 }
 
 watch(monthCursor, () => {
@@ -454,9 +551,18 @@ watch([() => form.serviceId, () => form.masterId], () => {
   loadAvailability()
 })
 
+watch(step, value => {
+  stepError.value = ''
+  if (isPublicBooking.value && value === 3) loadAvailability()
+})
+
 onMounted(async () => {
-  await loadOptions()
-  await loadAvailability()
+  try {
+    await loadOptions()
+    await loadAvailability()
+  } catch {
+    stepError.value = 'Не удалось загрузить услуги автосервиса.'
+  }
 })
 </script>
 
@@ -556,6 +662,11 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 15px;
   color: var(--dvijok-text-secondary);
+}
+
+.booking-flow__error {
+  margin: 0;
+  color: var(--dvijok-danger);
 }
 
 .booking-flow__actions {
@@ -832,5 +943,10 @@ onMounted(async () => {
 .booking-modal-actions__secondary {
   align-self: flex-start;
   width: fit-content;
+}
+
+.booking-modal-error {
+  margin: 0;
+  color: var(--dvijok-white);
 }
 </style>

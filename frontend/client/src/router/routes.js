@@ -42,6 +42,12 @@ const routes = [
         meta: { title: 'Кабинет', requiresAuth: true }
       },
       {
+        path: 'demo',
+        name: 'client-demo',
+        component: () => import('@/pages/ClientDemoPage.vue'),
+        meta: { title: 'Демо-кабинет' }
+      },
+      {
         path: 'book/:referralCode',
         name: 'public-booking',
         component: () => import('@/pages/BookingPage.vue'),

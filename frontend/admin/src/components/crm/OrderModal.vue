@@ -50,6 +50,7 @@
             :readonly="isView"
             :required="!isView && !isEdit"
             :hide-appointment="isSchedule"
+            :lock-client="Boolean(initialClient)"
             block-class="order-form__block--client"
           />
           <OrderCarFields :draft="draft" :readonly="isView" :required="!isView && !isEdit" />
@@ -255,6 +256,7 @@
             v-if="modelValue"
             compact
             selectable
+            :allowed-mechanic-ids="allowedMechanicIds"
             class="order-form__calendar"
             @select-available="onSelectAvailable"
           />
@@ -266,7 +268,7 @@
               <BaseInput v-model="draft.time" mask="##:##" placeholder="Время" block />
               <BaseSelect
                 v-model="draft.appointmentMasterId"
-                :options="masterOptions"
+                :options="appointmentMasterOptions"
                 placeholder="Мастер"
                 block
               />
@@ -286,7 +288,9 @@
 
         <OrderCarFields v-else :draft="draft" :required="!isEdit" />
 
-        <div class="order-form__actions">
+        <AvitoHistory v-if="modelValue && isView && order?.id && auth.canAccess('avito')" :order-id="Number(order.id)" />
+        <p v-if="saveError" class="text-negative" role="alert">{{ saveError }}</p>
+        <div v-if="!readOnlyView" class="order-form__actions">
           <template v-if="isView">
             <BaseButton color="red" size="lg" @click="emit('delete', props.order)">
               Удалить заказ
@@ -312,6 +316,8 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { createFormValidation } from '@/composables/useFormValidation.js'
+import AvitoHistory from '@/components/avito/AvitoHistory.vue'
+import { useAuthStore } from '@/stores/auth.js'
 import OrderCarFields from '@/components/crm/OrderCarFields.vue'
 import OrderClientFields from '@/components/crm/OrderClientFields.vue'
 import OrderLinesFields from '@/components/crm/OrderLinesFields.vue'
@@ -353,6 +359,11 @@ const props = defineProps({
     type: Number,
     default: 0
   },
+  readOnlyView: Boolean,
+  initialClient: { type: Object, default: null },
+  allowedMechanicIds: { type: Array, default: null },
+  allowedMasterUserIds: { type: Array, default: null },
+  saveError: { type: String, default: '' },
   saving: {
     type: Boolean,
     default: false
@@ -366,6 +377,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'save', 'edit', 'delete', 'documents-changed'])
 
+const auth = useAuthStore()
 const scheduleFilter = useScheduleFilterStore()
 const form = createFormValidation()
 const draft = reactive(createEmptyDraft())
@@ -390,6 +402,11 @@ const rightColClass = computed(() => {
 })
 
 const viewDocuments = computed(() => localDocuments.value)
+const appointmentMasterOptions = computed(() =>
+  props.allowedMasterUserIds === null
+    ? masterOptions.value
+    : masterOptions.value.filter(option => props.allowedMasterUserIds.includes(Number(option.value)))
+)
 
 const viewServiceLines = computed(() => {
   if (draft.lines.length) {
@@ -454,7 +471,7 @@ watch(
     localDocuments.value = Array.isArray(props.order?.documents) ? [...props.order.documents] : []
 
     if (props.mode === 'create') {
-      Object.assign(draft, createEmptyDraft())
+      Object.assign(draft, createEmptyDraft(), props.initialClient || {})
     } else if (props.order) {
       Object.assign(draft, draftFromOrder(props.order))
     }

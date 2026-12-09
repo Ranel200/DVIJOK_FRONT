@@ -56,11 +56,13 @@
       </template>
     </AdminHeader>
 
+    <div v-if="branchFilter" class="schedule__branch">{{ branchFilter }}</div>
     <div class="schedule">
       <ScheduleCalendarTable
         ref="calendarTableRef"
         v-show="activeTab === 'calendar'"
         :selectable="authStore.canAccess('crm')"
+        :allowed-mechanic-ids="allowedMechanicIds"
         @select-available="onSelectAvailable"
       />
       <ScheduleStaffTable
@@ -100,6 +102,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AdminHeader from '@/components/layout/AdminHeader.vue'
 import ScheduleCalendarTable from '@/components/schedule/ScheduleCalendarTable.vue'
 import QuickBookingModal from '@/components/schedule/QuickBookingModal.vue'
@@ -115,6 +118,11 @@ import { useAuthStore } from '@/stores/auth.js'
 import { useScheduleFilterStore } from '@/stores/scheduleFilter.js'
 import { formatRuDateNumeric } from '@/utils/formatDateRu.js'
 
+const route = useRoute()
+const branchFilter = computed(() => typeof route.query.branch === 'string' ? route.query.branch : '')
+const allowedMechanicIds = computed(() => typeof route.query.mechanics === 'string'
+  ? route.query.mechanics.split(',').filter(id => /^[1-9]\d*$/.test(id)).map(Number)
+  : null)
 const authStore = useAuthStore()
 const scheduleFilter = useScheduleFilterStore()
 
@@ -263,6 +271,10 @@ async function refreshCalendar() {
 
 onMounted(() => {
   scheduleFilter.resetToCurrent()
+  if (typeof route.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.date)) {
+    const date = new Date(`${route.query.date}T00:00:00`)
+    if (Number.isFinite(date.getTime())) scheduleFilter.weekDate = date
+  }
   schedulePollTimer = window.setInterval(() => {
     if (
       activeTab.value !== 'calendar' ||
@@ -282,6 +294,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+.schedule__branch { padding: 0 20px 10px; font-weight: 650; }
 .schedule-page {
   display: flex;
   flex-direction: column;

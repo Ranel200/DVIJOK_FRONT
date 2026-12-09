@@ -18,7 +18,7 @@ import jwt
 from sqlalchemy import select, update
 
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, UnauthorizedError
+from app.core.exceptions import NotFoundError, ServiceUnavailableError, UnauthorizedError
 from app.core.rate_limit import InMemoryRateLimiter
 from app.core.security import (
     create_client_access_token,
@@ -141,6 +141,9 @@ class ClientAuthService:
         user_ip: str,
         purpose: Literal["login", "registration"] = "login",
     ) -> str:
+        if settings.ENV == "production" and settings.OTP_PROVIDER == "local":
+            raise ServiceUnavailableError("Подтверждение номера звонком временно недоступно")
+
         if purpose == "login":
             account = await self.repo.get_by_phone(phone)
             if account is None:

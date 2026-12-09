@@ -52,18 +52,25 @@
         <td class="admin-table__cell tasks__cell--task">
           <div class="admin-table__title">{{ task.title }}</div>
           <div class="admin-table__desc">{{ task.description }}</div>
+          <RouterLink v-if="task.journeyKey && authStore.canAccess('dashboard')" :to="{ name: 'dashboard', query: { view: 'journey', case: task.journeyKey } }">
+            Открыть обращение
+          </RouterLink>
+          <RouterLink v-if="task.callId && authStore.canAccess('call-center')" :to="{ name: 'call-center', query: { call: task.callId } }">
+            Открыть звонок
+          </RouterLink>
         </td>
         <td class="admin-table__cell tasks__cell--employee">
           <span class="admin-table__text">{{ formatEmployee(task.employee) }}</span>
         </td>
         <td class="admin-table__cell tasks__cell--deadline">
-          <span class="admin-table__text">{{ formatDeadline(task.deadline) }}</span>
+          <span class="admin-table__text">{{ task.callbackDueAt ? new Date(task.callbackDueAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : formatDeadline(task.deadline) }}</span>
         </td>
         <td class="admin-table__cell tasks__cell--status">
           <button
             type="button"
             :class="`tasks__pill tasks__pill--${task.status}`"
             title="Изменить статус"
+            :disabled="Boolean(task.callId && task.status === 'done')"
             @click="cycleStatus(task)"
           >
             {{ statusLabel(task.status) }}
@@ -76,6 +83,7 @@
             :class="{ 'tasks__completion--active': task._completed }"
             :aria-pressed="task._completed"
             aria-label="Выполнена"
+            :disabled="Boolean(task.callId && task.status === 'done')"
             @click="toggleCompleted(task)"
           >
             <Radio

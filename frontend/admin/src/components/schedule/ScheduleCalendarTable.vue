@@ -4,6 +4,24 @@
     :class="{ 'schedule-calendar--compact': compact }"
     :style="columnVars"
   >
+    <div
+      v-if="mobile && weekDays.length"
+      class="schedule-calendar__days"
+      role="group"
+      aria-label="День недели"
+    >
+      <button
+        v-for="day in weekDays"
+        :key="day.date"
+        type="button"
+        :aria-label="day.label"
+        :aria-pressed="day.date === selectedDay?.date"
+        @click="selectedDate = day.date"
+      >
+        <span>{{ day.label.split(',')[0] }}</span>
+        <strong>{{ Number(day.date.slice(-2)) }}</strong>
+      </button>
+    </div>
     <div class="schedule-calendar__panel">
       <div class="schedule-calendar__head">
         <div
@@ -12,7 +30,7 @@
         >
           <div class="schedule-calendar__time-head" />
           <div
-            v-for="day in weekDays"
+            v-for="day in visibleDays"
             :key="`head-${day.date}`"
             class="schedule-calendar__day-head"
             :class="{ 'schedule-calendar__day-head--today': day.isToday }"
@@ -44,7 +62,7 @@
                 :key="`${slot.time}-${row.employeeId}`"
               >
                 <div
-                  v-for="(block, dayIndex) in row.blocks"
+                  v-for="block in row.blocks"
                   :key="block.id"
                   class="schedule-calendar__day-cell"
                   :class="{ 'schedule-calendar__day-cell--stacked': rowIndex > 0 }"
@@ -60,25 +78,25 @@
                       {
                         'schedule-calendar__block--selected': isSelected(
                           block,
-                          weekDays[dayIndex]?.date,
+                          block.dayDate,
                           slot.time
                         )
                       }
                     ]"
                     :style="
-                      blockStyle(block, isSelected(block, weekDays[dayIndex]?.date, slot.time))
+                      blockStyle(block, isSelected(block, block.dayDate, slot.time))
                     "
                     :role="isSelectableSlot(block) ? 'button' : undefined"
                     :tabindex="isSelectableSlot(block) ? 0 : undefined"
                     :aria-label="
                       isSelectableSlot(block) ? 'Свободный слот — быстрая запись' : undefined
                     "
-                    @click="onAvailableClick(block, weekDays[dayIndex]?.date, slot.time)"
+                    @click="onAvailableClick(block, block.dayDate, slot.time)"
                     @keydown.enter.prevent="
-                      onAvailableClick(block, weekDays[dayIndex]?.date, slot.time)
+                      onAvailableClick(block, block.dayDate, slot.time)
                     "
                     @keydown.space.prevent="
-                      onAvailableClick(block, weekDays[dayIndex]?.date, slot.time)
+                      onAvailableClick(block, block.dayDate, slot.time)
                     "
                   >
                     <span
@@ -134,12 +152,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useQuasar } from 'quasar'
 import { scheduleApi } from '@/api/index.js'
 import { useScheduleFilterStore } from '@/stores/scheduleFilter.js'
 import { formatWeekdayDay } from '@/utils/formatDateRu.js'
 import { formatSurnameInitial } from '@/utils/name.js'
 
 const props = defineProps({
+  allowedMechanicIds: { type: Array, default: null },
   compact: {
     type: Boolean,
     default: false
@@ -174,9 +194,12 @@ const columnVars = computed(() => {
   }
 })
 
-const gridTemplateStyle = {
-  gridTemplateColumns: 'var(--schedule-cal-time-col) repeat(7, minmax(0, 1fr))'
-}
+const $q = useQuasar()
+const mobile = computed(() => $q.screen.width < 768)
+const selectedDate = ref(null)
+const gridTemplateStyle = computed(() => ({
+  gridTemplateColumns: `var(--schedule-cal-time-col) repeat(${mobile.value ? 1 : 7}, minmax(0, 1fr))`
+}))
 
 const scheduleFilter = useScheduleFilterStore()
 const { weekStart } = storeToRefs(scheduleFilter)
@@ -200,7 +223,17 @@ const weekDays = computed(() =>
   })
 )
 
-const todayIndex = computed(() => weekDays.value.findIndex(day => day.isToday))
+const selectedDay = computed(
+  () =>
+    weekDays.value.find(day => day.date === selectedDate.value) ||
+    weekDays.value.find(day => day.isToday) ||
+    weekDays.value[0]
+)
+const visibleDays = computed(() => {
+  if (!mobile.value) return weekDays.value
+  return selectedDay.value ? [selectedDay.value] : []
+})
+const todayIndex = computed(() => visibleDays.value.findIndex(day => day.isToday))
 
 function emptyCell(dayDate, time, employeeId = '__empty__') {
   return {
@@ -218,9 +251,13 @@ const timeRows = computed(() =>
     const employeeIds = []
     const seen = new Set()
 
-    for (const day of weekDays.value) {
+    for (const day of visibleDays.value) {
       for (const block of day.slots[time] || []) {
-        if (!seen.has(block.employeeId)) {
+        if (
+          !seen.has(block.employeeId) &&
+          (props.allowedMechanicIds === null ||
+            props.allowedMechanicIds.includes(Number(block.employeeId)))
+        ) {
           seen.add(block.employeeId)
           employeeIds.push(block.employeeId)
         }
@@ -230,7 +267,7 @@ const timeRows = computed(() =>
     const rows = employeeIds
       .map(employeeId => ({
         employeeId,
-        blocks: weekDays.value.map(day => {
+        blocks: visibleDays.value.map(day => {
           const block = (day.slots[time] || []).find(item => item.employeeId === employeeId)
           return block
             ? { ...block, dayDate: day.date, time }
@@ -242,7 +279,7 @@ const timeRows = computed(() =>
     if (rows.length === 0) {
       rows.push({
         employeeId: '__empty__',
-        blocks: weekDays.value.map(day => emptyCell(day.date, time))
+        blocks: visibleDays.value.map(day => emptyCell(day.date, time))
       })
     }
 
@@ -316,6 +353,33 @@ defineExpose({ reload: loadCalendar })
 </script>
 
 <style scoped lang="scss">
+.schedule-calendar__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.schedule-calendar__days button {
+  display: grid;
+  place-content: center;
+  min-height: 44px;
+  padding: 4px 1px;
+  border: 1px solid var(--dvijok-text-secondary);
+  border-radius: 8px;
+  background: var(--dvijok-white);
+  color: var(--dvijok-bg-dark);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.schedule-calendar__days button[aria-pressed='true'] {
+  border-color: var(--dvijok-bg-dark);
+  background: var(--dvijok-bg-dark);
+  color: var(--dvijok-white);
+}
+
 .schedule-calendar {
   display: flex;
   flex-direction: column;

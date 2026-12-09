@@ -7,8 +7,8 @@
       </div>
       <div class="service-card__meta">
         <p class="service-card__name">Автосервис “{{ name }}”</p>
-        <p class="service-card__address">{{ address }}</p>
-        <p class="service-card__hours">{{ hours }}</p>
+        <p v-if="address" class="service-card__address">{{ address }}</p>
+        <p v-if="hours" class="service-card__hours">{{ hours }}</p>
       </div>
     </div>
 
@@ -16,8 +16,8 @@
 
     <div class="service-card__footer">
       <div class="service-card__stats">
-        <div class="service-card__rating-row">
-          <div class="service-card__rating">
+        <div v-if="rating !== null || reviews !== null" class="service-card__rating-row">
+          <div v-if="rating !== null" class="service-card__rating">
             <img
               class="service-card__star"
               src="/client/icons/record/star.svg"
@@ -27,7 +27,7 @@
             />
             <span class="service-card__score">{{ rating }}</span>
           </div>
-          <span class="service-card__reviews">{{ reviewsLabel }}</span>
+          <span v-if="reviews !== null" class="service-card__reviews">{{ reviewsLabel }}</span>
         </div>
         <p v-if="lastVisit" class="service-card__visit">Последний визит: {{ lastVisit }}</p>
       </div>
@@ -53,11 +53,11 @@ const props = defineProps({
   },
   address: {
     type: String,
-    required: true
+    default: ''
   },
   hours: {
     type: String,
-    required: true
+    default: ''
   },
   description: {
     type: String,
@@ -65,11 +65,11 @@ const props = defineProps({
   },
   rating: {
     type: [Number, String],
-    required: true
+    default: null
   },
   reviews: {
     type: Number,
-    required: true
+    default: null
   },
   lastVisit: {
     type: String,

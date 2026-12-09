@@ -8,6 +8,7 @@ import {
 
 import routes from './routes.js'
 import { useAuthStore } from '@/stores/auth.js'
+import { CLIENT_SANDBOX } from '@/constants/sandbox.js'
 
 const AUTH_ROUTE_NAMES = new Set(['login', 'register', 'referral'])
 
@@ -32,6 +33,10 @@ export default defineRouter((/* { store, ssrContext } */) => {
   // заход на login/register при активной сессии → home.
   Router.beforeEach(to => {
     const auth = useAuthStore()
+
+    if (CLIENT_SANDBOX && ['register', 'referral', 'public-booking'].includes(to.name)) {
+      return { name: auth.isAuthenticated ? 'home' : 'login' }
+    }
 
     if (to.meta.requiresAuth && !auth.isAuthenticated) {
       return { name: 'login' }
