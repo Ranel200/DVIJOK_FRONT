@@ -1,0 +1,246 @@
+@media (max-width: 767px) {
+  .admin-layout {
+    --admin-mobile-nav-height: calc(58px + env(safe-area-inset-bottom, 0px));
+
+    :is(.schedule-page, .crm-page, .services-page, .tasks-page, .settings-page) {
+      height: calc(100dvh - var(--admin-mobile-nav-height));
+    }
+
+    .admin-header {
+      padding: 14px 12px 12px;
+      gap: 12px !important;
+    }
+
+    .admin-header__row--title,
+    .admin-header__title-group {
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .admin-header__title {
+      font-size: 20px;
+      line-height: 28px;
+    }
+
+    .admin-header__title-trailing {
+      margin-left: 0;
+      max-width: 100%;
+    }
+
+    .admin-header__actions {
+      flex-wrap: wrap;
+    }
+
+    .admin-header__action {
+      min-height: 44px;
+      padding-inline: 12px;
+    }
+
+    .admin-header__row--tabs {
+      overflow-x: auto;
+    }
+
+    .schedule-nav {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 6px;
+    }
+
+    .schedule-nav__btn {
+      min-height: 44px;
+      padding-inline: 8px;
+      font-size: 11px;
+      margin: 0;
+    }
+
+    .schedule-nav__period-field {
+      min-width: 0;
+      width: 100%;
+      padding: 10px 6px;
+      justify-content: center;
+      text-align: center;
+      white-space: normal;
+      font-size: 12px;
+    }
+
+    .schedule-legend {
+      display: flex;
+      flex-wrap: wrap;
+      grid-column: 1 / -1;
+      gap: 8px;
+    }
+
+    .schedule-legend__item {
+      gap: 5px;
+    }
+
+    .schedule-legend__square {
+      width: 14px;
+      height: 14px;
+    }
+
+    .schedule-calendar,
+    .schedule-staff,
+    .crm {
+      padding-inline: 12px;
+    }
+
+    .crm__board {
+      gap: 10px;
+      scroll-snap-type: x proximity;
+    }
+
+    .crm__column {
+      width: min(280px, calc(100vw - 42px));
+      flex-basis: min(280px, calc(100vw - 42px));
+      scroll-snap-align: start;
+    }
+
+    .crm__card-edit {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    .crm-filter--search,
+    .services-filter--search,
+    .services-filters__select,
+    .tasks-filters__field--employees {
+      width: 100%;
+    }
+
+    :is(.crm-list-bar, .services-filters, .services-filters__right, .tasks-filters) {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .crm-list-bar__filters {
+      width: 100%;
+    }
+
+    .settings {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
+      gap: 12px;
+      padding-inline: 12px;
+      overflow-y: auto;
+    }
+
+    .settings__col {
+      height: auto;
+      overflow: visible;
+    }
+
+    .settings-card {
+      overflow: visible;
+    }
+
+    .qr {
+      padding-inline: 12px;
+    }
+
+    .qr__card {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 16px;
+      padding: 16px;
+    }
+
+    .qr__code {
+      width: min(100%, 300px);
+      aspect-ratio: 1;
+      height: auto;
+      flex: none;
+      align-self: center;
+    }
+
+    .qr__link-row {
+      flex-wrap: wrap;
+    }
+  }
+
+  .base-modal .q-dialog__inner {
+    padding: 10px;
+  }
+
+  .base-modal--panel .q-dialog__inner {
+    padding: 0;
+  }
+
+  .base-modal .base-modal__card--panel {
+    border-radius: 0;
+    gap: 10px;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .base-modal .base-modal__panel-title-row,
+  .base-modal .base-modal__panel-actions,
+  .base-modal .base-modal__actions {
+    flex-wrap: wrap;
+  }
+
+  .base-modal .base-modal__content--panel {
+    overflow: auto;
+  }
+
+  .base-modal .order-form {
+    height: auto;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .base-modal .order-form__col {
+    flex: none;
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    align-items: stretch;
+    overflow: visible;
+  }
+
+  .base-modal .order-form__col--schedule {
+    min-height: min(420px, 60dvh);
+  }
+
+  .base-modal .order-form__view-body {
+    flex: none;
+  }
+
+  .base-modal .order-form__week-nav {
+    gap: 8px;
+  }
+
+  .base-modal .order-lines__item {
+    overflow-wrap: anywhere;
+  }
+
+  :is(.login, .register, .tariffs, .tariffs--checkout) {
+    flex-direction: column;
+  }
+
+  :is(.login, .register, .tariffs) :is(.auth-sidebar, .tariff-sidebar) {
+    width: 100%;
+    min-height: auto;
+    flex-basis: auto;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .auth-sidebar .auth-sidebar__logo {
+    max-width: 180px;
+  }
+
+  .auth-sidebar
+    :is(.auth-sidebar__block--welcome, .auth-sidebar__block--beta, .auth-sidebar__features) {
+    display: none;
+  }
+
+  .login .auth-sidebar__block--register {
+    display: none;
+  }
+
+  :is(.login__main, .register__main, .tariffs__checkout-main) {
+    min-width: 0;
+    padding: 16px;
+  }
+}

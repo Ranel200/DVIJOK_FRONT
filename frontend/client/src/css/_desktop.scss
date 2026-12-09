@@ -1,0 +1,123 @@
+@media (min-width: 1024px) {
+  #q-app {
+    .client-header__body {
+      max-width: 1240px;
+      margin-inline: auto;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .client-header__settings {
+      margin-left: auto;
+    }
+
+    .home__tabs--desktop {
+      display: flex;
+      padding: 0;
+      background: transparent;
+      gap: clamp(16px, 3vw, 36px);
+    }
+
+    .home__tabs--desktop .home-tabs__content {
+      flex-direction: row;
+      min-height: 44px;
+      gap: 8px;
+    }
+
+    .home__tabs--desktop .home-tabs__item {
+      justify-content: center;
+      color: var(--dvijok-muted);
+    }
+
+    .home__tabs--desktop .home-tabs__item--active {
+      color: var(--dvijok-white);
+    }
+
+    .home__tabs--mobile {
+      display: none;
+    }
+
+    :is(.car-panel, .book-panel, .history-panel) {
+      width: 100%;
+      max-width: 1280px;
+      margin-inline: auto;
+      padding: 24px 20px;
+    }
+
+    .car-panel {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+
+    .car-panel__garage {
+      display: flex;
+      justify-content: flex-end;
+      grid-column: 1 / -1;
+    }
+
+    .car-panel__carousel {
+      min-width: 0;
+    }
+
+    .car-panel__repair {
+      grid-column: 2;
+      grid-row: 2 / span 2;
+    }
+
+    .car-panel__appointment-block {
+      grid-column: 1;
+    }
+
+    .car-panel__bots-block {
+      grid-column: 2;
+    }
+
+    .car-panel:has(.car-panel__repair) :is(.car-panel__bots-block, .car-panel__maintenance) {
+      grid-row: 4;
+    }
+
+    .car-panel__maintenance {
+      grid-column: 1;
+    }
+
+    .book-panel {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: 20px;
+    }
+
+    .book-panel__search-block {
+      grid-column: 1 / -1;
+    }
+
+    .history-panel__list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+
+    :is(.booking-flow, .booking-page, .settings__body, .car-form__body, .auth-page) {
+      width: 100%;
+      max-width: 800px;
+      margin-inline: auto;
+      padding: 24px 20px;
+    }
+
+    .auth-page {
+      max-width: 560px;
+    }
+
+    .home__cookies {
+      width: min(100% - 40px, 820px);
+      margin-inline: auto;
+    }
+  }
+}
+
+.home__tabs--desktop,
+.car-panel__garage {
+  display: none;
+}

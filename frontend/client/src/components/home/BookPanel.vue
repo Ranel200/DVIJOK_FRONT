@@ -10,7 +10,7 @@
   />
 
   <div v-else class="book-panel">
-    <AppBlock title="Найдите автосервис">
+    <AppBlock title="Найдите автосервис" class="book-panel__search-block">
       <BaseInput
         v-model="query"
         class="book-panel__search"

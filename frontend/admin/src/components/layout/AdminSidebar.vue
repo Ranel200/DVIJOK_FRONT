@@ -1,5 +1,13 @@
 <template>
-  <q-drawer :width="233" :breakpoint="0" :model-value="true" class="admin-sidebar-drawer">
+  <q-drawer
+    id="admin-menu"
+    :width="233"
+    :behavior="mobile ? 'mobile' : 'desktop'"
+    :show-if-above="!mobile"
+    :model-value="mobile ? modelValue : true"
+    class="admin-sidebar-drawer"
+    @update:model-value="mobile && $emit('update:modelValue', $event)"
+  >
     <div class="admin-sidebar">
       <div class="admin-sidebar__logo">
         <img src="/admin/icons/auth/logo.png" alt="DVIJOK" />
@@ -18,7 +26,11 @@
               { 'admin-sidebar__item--pin': item.pinBottom }
             ]"
           >
-            <router-link :to="item.to" class="admin-sidebar__link">
+            <router-link
+              :to="item.to"
+              class="admin-sidebar__link"
+              @click="mobile && $emit('update:modelValue', false)"
+            >
               <span class="admin-sidebar__icon">
                 <img :src="item.icon" alt="" />
               </span>
@@ -60,6 +72,12 @@ const router = useRouter()
 
 const { user } = storeToRefs(authStore)
 const logoutLoading = ref(false)
+
+defineProps({
+  mobile: Boolean,
+  modelValue: Boolean
+})
+defineEmits(['update:modelValue'])
 
 const visibleNavigation = computed(() =>
   adminNavigation.filter(item => {
@@ -135,6 +153,21 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+@media (max-width: 767px) {
+  .admin-sidebar {
+    overflow-y: auto;
+  }
+
+  .admin-sidebar .admin-sidebar__nav {
+    flex: 1 0 auto;
+  }
+
+  .admin-sidebar .admin-sidebar__list {
+    padding-top: 0;
+    height: auto;
+  }
+}
+
 .admin-sidebar-drawer {
   background-color: var(--dvijok-bg-dark);
   border-right: none;

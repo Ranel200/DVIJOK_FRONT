@@ -1,60 +1,62 @@
 <template>
   <div class="admin-table">
-    <div class="admin-table__head">
-      <table class="admin-table__table">
-        <colgroup>
-          <col
-            v-for="(style, index) in columnStyles"
-            :key="`head-${columns[index].key}`"
-            :style="style"
-          />
-        </colgroup>
-        <thead>
-          <tr>
-            <slot name="head" />
-          </tr>
-        </thead>
-      </table>
-    </div>
-    <div class="admin-table__list">
-      <table class="admin-table__table">
-        <colgroup>
-          <col
-            v-for="(style, index) in columnStyles"
-            :key="`body-${columns[index].key}`"
-            :style="style"
-          />
-        </colgroup>
-        <tbody>
-          <template v-if="loading">
-            <tr
-              v-for="row in skeletonRowCount"
-              :key="`loading-${row}`"
-              class="admin-table__row admin-table__row--loading"
-            >
-              <td
-                v-for="col in columns"
-                :key="`${row}-${col.key}`"
-                class="admin-table__cell"
-                :class="{ 'admin-table__cell--check': col.key === 'check' }"
+    <div class="admin-table__viewport">
+      <div class="admin-table__head">
+        <table class="admin-table__table">
+          <colgroup>
+            <col
+              v-for="(style, index) in columnStyles"
+              :key="`head-${columns[index].key}`"
+              :style="style"
+            />
+          </colgroup>
+          <thead>
+            <tr>
+              <slot name="head" />
+            </tr>
+          </thead>
+        </table>
+      </div>
+      <div class="admin-table__list">
+        <table class="admin-table__table">
+          <colgroup>
+            <col
+              v-for="(style, index) in columnStyles"
+              :key="`body-${columns[index].key}`"
+              :style="style"
+            />
+          </colgroup>
+          <tbody>
+            <template v-if="loading">
+              <tr
+                v-for="row in skeletonRowCount"
+                :key="`loading-${row}`"
+                class="admin-table__row admin-table__row--loading"
               >
-                <div
-                  class="admin-table__bg"
-                  :class="{ 'admin-table__bg--check': col.key === 'check' }"
-                />
-              </td>
-            </tr>
-          </template>
-          <template v-else>
-            <slot />
-            <tr v-if="empty">
-              <td :colspan="columns.length" class="admin-table__empty">
-                {{ emptyText }}
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
+                <td
+                  v-for="col in columns"
+                  :key="`${row}-${col.key}`"
+                  class="admin-table__cell"
+                  :class="{ 'admin-table__cell--check': col.key === 'check' }"
+                >
+                  <div
+                    class="admin-table__bg"
+                    :class="{ 'admin-table__bg--check': col.key === 'check' }"
+                  />
+                </td>
+              </tr>
+            </template>
+            <template v-else>
+              <slot />
+              <tr v-if="empty">
+                <td :colspan="columns.length" class="admin-table__empty">
+                  {{ emptyText }}
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
     </div>
     <div v-if="$slots.footer" class="admin-table__footer">
       <slot name="footer" />
@@ -128,6 +130,44 @@ const columnStyles = computed(() => {
 .admin-table__head {
   margin-bottom: 12px;
   flex-shrink: 0;
+}
+
+.admin-table__viewport {
+  display: contents;
+}
+
+@media (max-width: 767px) {
+  .admin-table.admin-table {
+    padding: 0 12px 12px;
+  }
+
+  .admin-table .admin-table__viewport {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .admin-table .admin-table__head,
+  .admin-table .admin-table__list {
+    min-width: 760px;
+  }
+
+  .admin-table .admin-table__head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-bottom: 4px;
+    background: var(--dvijok-muted);
+  }
+
+  .admin-table .admin-table__list {
+    overflow: visible;
+  }
+
+  .admin-table .admin-table__footer {
+    margin-top: 12px;
+  }
 }
 
 .admin-table__list {
