@@ -294,12 +294,11 @@ async def test_existing_frontend_flow_uses_real_availability_and_reserves(
     )
     assert moved_availability.status_code == 200, moved_availability.text
     moved_slot = next(
-        item
-        for item in moved_availability.json()["slots"]
-        if item["date"] == moved_day.isoformat()
+        item for item in moved_availability.json()["slots"] if item["date"] == moved_day.isoformat()
     )
     moved_payload = {
         **payload,
+        "rescheduleId": booked.json()["order_id"],
         "serviceId": "repair",
         "date": moved_day.isoformat(),
         "time": moved_slot["time"],
@@ -326,9 +325,7 @@ async def test_existing_frontend_flow_uses_real_availability_and_reserves(
         order_slots = list(
             (
                 await session.execute(
-                    select(ScheduleSlot).where(
-                        ScheduleSlot.order_id == booked.json()["order_id"]
-                    )
+                    select(ScheduleSlot).where(ScheduleSlot.order_id == booked.json()["order_id"])
                 )
             )
             .scalars()
@@ -347,6 +344,7 @@ async def test_existing_frontend_flow_uses_real_availability_and_reserves(
     assert history.status_code == 200, history.text
     assert history.json()["items"][0]["serviceName"] == "КОМИТ Тест"
     assert history.json()["items"][0]["orderReady"] is False
+    assert history.json()["items"][0]["canReschedule"] is True
 
     document = await portal_client.get(
         f"{API}/client-portal/ui/history/{booked.json()['order_id']}/document"
@@ -396,9 +394,7 @@ async def test_existing_frontend_flow_uses_real_availability_and_reserves(
         },
     )
     next_slot = next(
-        item
-        for item in next_availability.json()["slots"]
-        if item["date"] == next_day.isoformat()
+        item for item in next_availability.json()["slots"] if item["date"] == next_day.isoformat()
     )
     next_booking = await portal_client.post(
         f"{API}/client-portal/ui/booking",
@@ -512,14 +508,13 @@ async def test_booking_syncs_existing_organization_vehicle_from_global_profile(
     )
     assert moved_availability.status_code == 200, moved_availability.text
     moved_slot = next(
-        item
-        for item in moved_availability.json()["slots"]
-        if item["date"] == moved_day.isoformat()
+        item for item in moved_availability.json()["slots"] if item["date"] == moved_day.isoformat()
     )
     moved = await portal_client.post(
         f"{API}/client-portal/ui/booking",
         json={
             **payload,
+            "rescheduleId": booked.json()["order_id"],
             "serviceId": "repair",
             "date": moved_day.isoformat(),
             "time": moved_slot["time"],
@@ -845,11 +840,7 @@ async def test_public_booking_link_creates_guest_order_without_registration(
             .all()
         )
         slots = list(
-            (
-                await session.execute(
-                    select(ScheduleSlot).where(ScheduleSlot.order_id == order.id)
-                )
-            )
+            (await session.execute(select(ScheduleSlot).where(ScheduleSlot.order_id == order.id)))
             .scalars()
             .all()
         )

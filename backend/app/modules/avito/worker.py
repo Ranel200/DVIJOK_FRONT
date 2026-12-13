@@ -30,7 +30,8 @@ async def pull_profile(session, profile, *, provider_factory=AvitoAPI):
     )
     requests_left = 30
     finished = False
-    for offset in range(0, 101, 25):
+    for offset in range(profile.poll_offset or 0, 1001, 25):
+        profile.poll_offset = offset
         if not requests_left:
             break
         requests_left -= 1
@@ -64,12 +65,20 @@ async def pull_profile(session, profile, *, provider_factory=AvitoAPI):
             chat = await ingest_chat(
                 session, profile, provider.chat(row, messages), fresh_after=prior_sync
             )
-            if scan_complete:
-                chat.remote_last_id = last_id
+            if not scan_complete:
+                break
+            chat.remote_last_id = last_id
         else:
             if len(chats) < 25:
                 finished = True
                 break
+            profile.poll_offset = offset + 25
+            continue
+        # The request budget ran out partway through this page. Revisit it
+        # next time, skipping the chats whose last IDs are already stored.
+        break
+    if finished or profile.poll_offset > 1000:
+        profile.poll_offset = 0
     if finished or profile.synced_at is None:
         profile.synced_at = poll_started
     profile.sync_error = False

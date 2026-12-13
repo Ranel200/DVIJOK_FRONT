@@ -86,6 +86,9 @@ class AvitoService:
         if self.actor.is_owner:
             return profile.branches
         granted = profile.grants.get(str(self.actor.id), [])
+        scope = self.db.info.get("branch_scope")
+        if scope and scope.has_directory:
+            granted = set(granted) & scope.branches
         return [branch for branch in profile.branches if branch in granted]
 
     def _visible(self, profile: AvitoProfile):
@@ -442,7 +445,12 @@ class AvitoService:
             raise ConflictError("Номер уже указан в CRM. Выберите карточку клиента.")
         if len(phone) > 20:
             phone = normalize_phone(phone)
-        client = Client(organization_id=self.organization_id, full_name=name, phone=phone)
+        client = Client(
+            organization_id=self.organization_id,
+            full_name=name,
+            phone=phone,
+            branch=chat.branch or None,
+        )
         self.db.add(client)
         await self.db.flush()
         chat.client_id = client.id
@@ -494,7 +502,10 @@ class AvitoService:
                     or_(*rules),
                     AvitoChat.client_id == client_id
                     if client_id
-                    else AvitoChat.order_id == order_id,
+                    else or_(
+                        AvitoMessage.order_id == order_id,
+                        (AvitoMessage.order_id.is_(None)) & (AvitoChat.order_id == order_id),
+                    ),
                     AvitoMessage.status.in_({"received", "sent", "simulated"}),
                 )
                 .order_by(AvitoMessage.sent_at.desc(), AvitoMessage.id.desc())

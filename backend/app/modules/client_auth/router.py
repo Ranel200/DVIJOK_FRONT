@@ -156,6 +156,12 @@ async def update_me(
     current_client: ClientAccount = Depends(get_current_client),
     service: ClientAuthService = Depends(get_client_auth_service),
 ) -> ClientAccountRead:
+    if "email" in payload.model_fields_set:
+        current_client.email = payload.email
+    if payload.consent_marketing is not None:
+        current_client.consent_marketing = payload.consent_marketing
+    if payload.consent_transfer is not None:
+        current_client.consent_transfer = payload.consent_transfer
     account = await service.update_profile(current_client, payload.full_name)
     return ClientAccountRead.model_validate(account)
 

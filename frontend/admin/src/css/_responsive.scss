@@ -173,7 +173,8 @@
     padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) !important;
   }
 
-  .q-dialog.base-modal :is(.base-modal__panel-title-row, .base-modal__panel-actions, .base-modal__actions) {
+  .q-dialog.base-modal
+    :is(.base-modal__panel-title-row, .base-modal__panel-actions, .base-modal__actions) {
     flex-wrap: wrap;
   }
 
@@ -240,5 +241,38 @@
   #q-app :is(.login__main, .register__main, .tariffs__checkout-main) {
     min-width: 0;
     padding: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .q-dialog.base-modal .order-form.order-form--schedule .order-form__col--main,
+  .q-dialog.base-modal .order-form .order-form__view-body,
+  .q-dialog.base-modal .order-form__view-body .base-scrollbar__viewport,
+  .q-dialog.base-modal .order-form__view-body .base-scrollbar__content {
+    flex: none;
+    height: auto;
+    max-height: none;
+    width: 100%;
+    overflow: visible;
+  }
+  .q-dialog.base-modal .order-form__line {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .q-dialog.base-modal .order-form__line > * {
+    width: 100%;
+    max-width: none;
+  }
+  .q-dialog.base-modal
+    :is(.order-form__line-service, .order-form__line-master, .order-form__line-btn) {
+    grid-column: 1 / -1;
+  }
+  .q-dialog.base-modal .order-form__actions {
+    flex-wrap: wrap;
+    position: sticky;
+    bottom: 0;
+    background: #14265c;
+    padding: 6px 0;
+    z-index: 3;
   }
 }

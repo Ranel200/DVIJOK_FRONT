@@ -1,5 +1,9 @@
 <template>
   <div class="crm-page">
+    <div v-if="loadError" role="alert" class="q-pa-sm bg-white">
+      Не удалось обновить заказы. <span v-if="lastLoaded">Данные на {{ lastLoaded }}.</span>
+      <button type="button" @click="reloadCrm">Повторить</button>
+    </div>
     <AdminHeader
       :tabs="tabs"
       v-model:active-tab="activeTab"
@@ -57,8 +61,11 @@
       :order="activeOrder"
       :order-number="nextOrderNumber"
       :saving="orderSaving"
+      :save-error="saveError"
       @save="onSaveOrder"
       @edit="onStartEditOrder"
+      can-cancel
+      @cancel-order="cancelOrder"
       @delete="onRequestDeleteFromModal"
       @documents-changed="onDocumentsChanged"
     />
@@ -104,6 +111,9 @@ const action = { label: '+ Новый заказ' }
 const search = ref('')
 
 const columns = ref([])
+const lastLoaded = ref('')
+const loadError = ref(false)
+const saveError = ref('')
 const loading = ref(true)
 
 const deals = ref([])
@@ -127,14 +137,12 @@ let crmPollTimer = null
 let crmReloadInFlight = null
 let crmMounted = false
 
-const statusOptions = CRM_STATUS_LIST.filter(({ value }) => value !== 'primary').map(
-  ({ value, label, color, bg }) => ({
-    value,
-    label,
-    activeColor: color,
-    activeBg: bg
-  })
-)
+const statusOptions = CRM_STATUS_LIST.map(({ value, label, color, bg }) => ({
+  value,
+  label,
+  activeColor: color,
+  activeBg: bg
+}))
 
 const filteredDealsCount = computed(
   () =>
@@ -258,20 +266,15 @@ async function reloadCrm() {
   if (crmReloadInFlight) return crmReloadInFlight
 
   crmReloadInFlight = (async () => {
-    const [columnsResult, dealsResult] = await Promise.allSettled([
-      crmApi.listColumns(),
-      crmApi.listDeals()
-    ])
-
-    if (columnsResult.status === 'fulfilled') {
-      columns.value = Array.isArray(columnsResult.value) ? columnsResult.value : []
-    }
-
-    if (dealsResult.status === 'fulfilled') {
-      deals.value = (Array.isArray(dealsResult.value) ? dealsResult.value : []).map(deal => ({
-        ...deal,
-        _selected: false
-      }))
+    try {
+      const next = await crmApi.listColumns()
+      const rows = next.flatMap(col => col.items).sort((a, b) => b.id - a.id)
+      columns.value = next
+      deals.value = rows.map(row => ({ ...row, _selected: false }))
+      lastLoaded.value = new Date().toLocaleTimeString('ru-RU')
+      loadError.value = false
+    } catch {
+      loadError.value = true
     }
   })()
 
@@ -287,7 +290,28 @@ async function onDocumentsChanged(order) {
   await reloadCrm()
 }
 
+watch(orderOpen, () => {
+  saveError.value = ''
+})
+async function cancelOrder() {
+  const id = activeOrder.value?.id
+  if (!id || orderSaving.value) return
+  const reason = window.prompt('Отменить заказ и освободить время? Укажите причину отмены.')?.trim()
+  if (!reason) return
+  orderSaving.value = true
+  try {
+    await crmApi.cancelOrder(id, reason)
+    orderOpen.value = false
+    await reloadCrm()
+  } catch (error) {
+    saveError.value = error?.data?.message || 'Не удалось отменить заказ'
+  } finally {
+    orderSaving.value = false
+  }
+}
 async function onSaveOrder(draft) {
+  if (orderSaving.value) return
+  saveError.value = ''
   orderSaving.value = true
   try {
     if (draft.id) {
@@ -308,20 +332,26 @@ async function onSaveOrder(draft) {
     await reloadCrm()
     savedMessage.value = `Заказ ${formatCrmOrderNumber(created.number)} создан!`
     savedOpen.value = true
+  } catch (error) {
+    saveError.value = error?.data?.message || 'Не удалось сохранить заказ. Повторите попытку.'
   } finally {
     orderSaving.value = false
   }
 }
 
-watch(() => route.query.order, async id => {
-  if (typeof id !== 'string' || !/^\d+$/.test(id)) return
-  try {
-    const order = await crmApi.getOrder(Number(id))
-    if (route.query.order === id) onOpenOrder(order)
-  } catch {
-    // The existing CRM list remains available if an order was removed.
-  }
-}, { immediate: true })
+watch(
+  () => route.query.order,
+  async id => {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) return
+    try {
+      const order = await crmApi.getOrder(Number(id))
+      if (route.query.order === id) onOpenOrder(order)
+    } catch {
+      // The existing CRM list remains available if an order was removed.
+    }
+  },
+  { immediate: true }
+)
 
 onMounted(async () => {
   crmMounted = true
@@ -330,7 +360,13 @@ onMounted(async () => {
   loading.value = false
   listLoading.value = false
   crmPollTimer = window.setInterval(() => {
-    if (orderOpen.value || deleteConfirmOpen.value) return
+    if (
+      document.hidden ||
+      orderOpen.value ||
+      deleteConfirmOpen.value ||
+      deals.value.some(row => row._selected)
+    )
+      return
     void reloadCrm()
   }, CRM_POLL_INTERVAL_MS)
 })

@@ -10,6 +10,7 @@ from app.core.exceptions import BusinessRuleError, NotFoundError
 from app.modules.avito.models import AvitoProfile
 from app.modules.call_center.models import Call
 from app.modules.dashboard.schemas import DashboardFilters
+from app.modules.orders.models import Order
 
 MAIN_BRANCH = "Основной филиал"
 UNASSIGNED = "Без филиала"
@@ -86,7 +87,33 @@ class Scope:
                 .where(Call.organization_id == user.organization_id, Call.branch != "")
             )
         ).all()
-        return cls(user, profiles, branches)
+        locations = (
+            await session.scalars(
+                select(Order.branch)
+                .distinct()
+                .where(Order.organization_id == user.organization_id, Order.branch.is_not(None))
+            )
+        ).all()
+        from app.modules.network.models import Workshop
+
+        points = (
+            await session.scalars(
+                select(Workshop).where(Workshop.organization_id == user.organization_id)
+            )
+        ).all()
+        scope = cls(user, profiles, [*branches, *locations, *(w.name for w in points)])
+        scope.has_directory = bool(points)
+        if points:
+            if not user.is_owner:
+                scope.branches = {
+                    w.name for w in points if w.config["active"] and user.id in w.config["staff"]
+                }
+            scope.mechanic_branches.clear()
+            for w in points:
+                if w.config["active"]:
+                    for mid in w.config["mechanics"]:
+                        scope.mechanic_branches[mid].add(w.name)
+        return scope
 
     def has(self, permission: str) -> bool:
         return self.user.is_owner or bool((self.user.ui_permissions or {}).get(permission))
@@ -108,6 +135,8 @@ class Scope:
         if self.user.is_owner:
             return True
         grants = set(profile.grants.get(str(self.user.id), []))
+        if getattr(self, "has_directory", False):
+            grants &= self.branches
         if branch:
             return branch in grants
         return bool(grants) and grants == set(profile.branches)

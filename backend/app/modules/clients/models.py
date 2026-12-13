@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 class Client(Base, IntPKMixin, TimestampMixin):
     __tablename__ = "clients"
+    branch: Mapped[str | None] = mapped_column(String(120))
 
     organization_id: Mapped[int] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
@@ -27,7 +28,7 @@ class Client(Base, IntPKMixin, TimestampMixin):
     phone: Mapped[str] = mapped_column(String(20), index=True)
     normalized_phone: Mapped[str | None] = mapped_column(String(20), index=True)
 
-    @validates('phone')
+    @validates("phone")
     def _normalize_phone(self, _key: str, phone: str) -> str:
         self.normalized_phone = normalize_phone(phone)
         return phone

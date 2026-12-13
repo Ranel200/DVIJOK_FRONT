@@ -332,23 +332,17 @@ async def test_document_cannot_be_replaced_after_completion(auth_client):
         )
     ).json()
     order_id = order["id"]
-    await auth_client.patch(
-        f"{API}/orders/{order_id}/status", json={"status": "in_progress"}
-    )
+    await auth_client.patch(f"{API}/orders/{order_id}/status", json={"status": "in_progress"})
     await auth_client.post(f"{API}/orders/{order_id}/document/generate")
-    closed = await auth_client.patch(
-        f"{API}/orders/{order_id}/status", json={"status": "done"}
-    )
+    closed = await auth_client.patch(f"{API}/orders/{order_id}/status", json={"status": "done"})
     assert closed.status_code == 200
 
     replace = await auth_client.post(f"{API}/orders/{order_id}/document/generate")
     assert replace.status_code == 422
-    assert replace.json()["detail"] == (
-        "Документ закрытого или отменённого заказа нельзя заменить"
-    )
+    assert replace.json()["detail"] == ("Документ закрытого или отменённого заказа нельзя заменить")
 
 
-async def test_first_document_can_be_uploaded_to_completed_crm_order(auth_client):
+async def test_crm_requires_document_before_completion(auth_client):
     client, vehicle, _ = await _setup_refs(auth_client)
     order = (
         await auth_client.post(
@@ -360,7 +354,7 @@ async def test_first_document_can_be_uploaded_to_completed_crm_order(auth_client
         f"{API}/crm/orders/{order['id']}/status",
         json={"status": "done"},
     )
-    assert completed.status_code == 200, completed.text
+    assert completed.status_code == 422, completed.text
 
     uploaded = await auth_client.post(
         f"{API}/orders/{order['id']}/documents/upload",
@@ -368,10 +362,13 @@ async def test_first_document_can_be_uploaded_to_completed_crm_order(auth_client
     )
     assert uploaded.status_code == 201, uploaded.text
     assert uploaded.json()[0]["filename"] == "result.png"
+    for status in ("in_progress", "done"):
+        result = await auth_client.patch(
+            f"{API}/crm/orders/{order['id']}/status", json={"status": status}
+        )
+        assert result.status_code == 200, result.text
 
-    replacement = await auth_client.post(
-        f"{API}/orders/{order['id']}/document/generate"
-    )
+    replacement = await auth_client.post(f"{API}/orders/{order['id']}/document/generate")
     assert replacement.status_code == 422
 
 
@@ -418,9 +415,7 @@ async def test_multiple_order_documents_list_download_archive_and_delete(auth_cl
     with ZipFile(BytesIO(archive.content)) as zipped:
         assert len(zipped.namelist()) == 3
 
-    deleted = await auth_client.delete(
-        f"{API}/orders/{order_id}/documents/{documents[0]['id']}"
-    )
+    deleted = await auth_client.delete(f"{API}/orders/{order_id}/documents/{documents[0]['id']}")
     assert deleted.status_code == 204, deleted.text
     remaining = await auth_client.get(f"{API}/orders/{order_id}/documents")
     assert [item["filename"] for item in remaining.json()] == ["second.html", "photo.png"]

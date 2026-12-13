@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 
 from app.modules.clients.models import Client
 from app.modules.mechanics.models import Mechanic
-from app.modules.orders.models import Order, OrderItem
+from app.modules.orders.models import Order, OrderDocument, OrderItem
 from app.modules.vehicles.models import Vehicle
 from app.shared.base_repository import BaseRepository
 from app.shared.enums import OrderSource, OrderStatus
@@ -36,15 +36,18 @@ class OrderRepository(BaseRepository[Order]):
         *,
         client_id: int,
         vehicle_id: int,
+        order_id: int,
     ) -> Order | None:
-        """Возвращает последнюю ещё не принятую в работу клиентскую запись."""
+        """Возвращает указанную ещё не принятую в работу клиентскую запись."""
 
         stmt = (
             select(Order)
+            .options(selectinload(Order.documents))
             .where(
                 Order.organization_id == self.organization_id,
                 Order.client_id == client_id,
                 Order.vehicle_id == vehicle_id,
+                Order.id == order_id,
                 Order.created_by_id.is_(None),
                 Order.status == OrderStatus.NEW,
             )
@@ -61,10 +64,16 @@ class OrderRepository(BaseRepository[Order]):
         source: OrderSource | None = None,
         mechanic_id: int | None = None,
         query: str | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
+        before_id: int | None = None,
+        board: bool = False,
         offset: int = 0,
     ) -> tuple[list[Order], int]:
         conditions = [Order.organization_id == self.organization_id]
+        if board:
+            conditions.append(Order.status != OrderStatus.CANCELLED)
+        if before_id is not None:
+            conditions.append(Order.id < before_id)
         if status is not None:
             conditions.append(Order.status == status)
         if source is not None:
@@ -77,6 +86,8 @@ class OrderRepository(BaseRepository[Order]):
                 or_(
                     Order.number.ilike(like),
                     Client.full_name.ilike(like),
+                    Client.phone.ilike(like),
+                    Vehicle.vin.ilike(like),
                     Vehicle.make.ilike(like),
                     Vehicle.model.ilike(like),
                     Vehicle.license_plate.ilike(like),
@@ -91,12 +102,14 @@ class OrderRepository(BaseRepository[Order]):
             selectinload(Order.vehicle),
             selectinload(Order.mechanic),
         )
+        if board:
+            stmt = stmt.options(selectinload(Order.documents).defer(OrderDocument.content))
         count_stmt = select(func.count(func.distinct(Order.id))).select_from(Order)
         if query:
-            stmt = stmt.join(Client, Client.id == Order.client_id).join(
+            stmt = stmt.outerjoin(Client, Client.id == Order.client_id).outerjoin(
                 Vehicle, Vehicle.id == Order.vehicle_id
             )
-            count_stmt = count_stmt.join(Client, Client.id == Order.client_id).join(
+            count_stmt = count_stmt.outerjoin(Client, Client.id == Order.client_id).outerjoin(
                 Vehicle, Vehicle.id == Order.vehicle_id
             )
         if conditions:

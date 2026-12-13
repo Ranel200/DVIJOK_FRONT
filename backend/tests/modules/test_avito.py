@@ -379,3 +379,37 @@ async def test_history_pull_resumes_pagination_without_bot(auth_client, session_
         rows = (await session.scalars(select(AvitoMessage))).all()
         assert len(rows) == 602 and all(row.status == "received" for row in rows)
     assert seen == list(range(0, 601, 50))
+
+
+async def test_poll_resumes_incomplete_page(auth_client, session_factory):
+    from app.modules.avito.worker import pull_profile
+
+    profile = await new_profile(auth_client)
+    pages = []
+    fetched = []
+
+    class Provider:
+        def __init__(self, _account, _encrypted):
+            pass
+
+        async def chats(self, *, limit, offset):
+            pages.append(offset)
+            return [
+                {"id": str(i), "last_message": {"id": f"m{i}"}}
+                for i in range(offset, min(offset + limit, 40))
+            ]
+
+        async def messages(self, chat_id, *, offset):
+            fetched.append(chat_id)
+            return [inbound(f"m{chat_id}", "Здравствуйте")]
+
+        def chat(self, row, messages):
+            return remote(row["id"], *messages)
+
+    for expected in [25, 0]:
+        async with session_factory.begin() as session:
+            config = await session.get(AvitoProfile, profile["id"])
+            await pull_profile(session, config, provider_factory=Provider)
+            assert config.poll_offset == expected
+    assert pages == [0, 25, 25]
+    assert fetched == [str(i) for i in range(40)]

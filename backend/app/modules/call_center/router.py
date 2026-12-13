@@ -32,6 +32,7 @@ from app.modules.call_center.schemas import (
 from app.modules.call_center.service import CallCenterService
 from app.modules.crm.schemas import CrmOrderRead, CrmOrderWrite
 from app.modules.crm.service import CrmService
+from app.modules.orders.models import Order
 from app.modules.orders.repository import OrderRepository
 from app.modules.organizations.models import Organization
 from app.modules.tasks.service import TaskService
@@ -47,8 +48,16 @@ Db = Annotated[AsyncSession, Depends(get_db, scope="function")]
 Actor = Annotated[User, Depends(get_current_user)]
 
 
-def service(db: Db, actor: Actor) -> CallCenterService:
-    return CallCenterService(db, actor.organization_id)
+async def service(db: Db, actor: Actor) -> CallCenterService:
+    from app.modules.dashboard.scope import Scope
+
+    scope = await Scope.load(db, actor)
+    svc = CallCenterService(db, actor.organization_id)
+    if not actor.is_owner and (
+        scope.has_directory or scope.profiles or scope.named_branches - {"Основной филиал"}
+    ):
+        svc.allowed_branches = scope.branches
+    return svc
 
 
 Service = Annotated[CallCenterService, Depends(service)]
@@ -86,7 +95,7 @@ async def meta(svc: Service, actor: Actor):
         await svc.db.scalars(
             select(Call.branch)
             .where(
-                Call.organization_id == svc.organization_id,
+                svc.visibility(),
                 Call.branch != "",
             )
             .distinct()
@@ -173,7 +182,19 @@ async def book(call_id: int, data: CrmOrderWrite, svc: Service, actor: Actor):
     if not data.reserve_slot or not data.date or not data.time:
         raise BusinessRuleError("Выберите дату и время записи")
     client = await svc.selected_client(call)
-    order = await crm.create(data, selected_client=client)
+    from app.modules.dashboard.scope import Scope
+
+    scope = await Scope.load(svc.db, actor)
+    allowed = {
+        mid for mid, branches in scope.mechanic_branches.items() if branches == {call.branch}
+    }
+    if len(scope.named_branches) > 1 and not allowed:
+        raise BusinessRuleError("Назначьте мастеров филиалу перед записью")
+    svc.db.info["booking_branch"] = call.branch or None
+    order = await crm.create(data, selected_client=client, allowed_mechanic_ids=allowed or None)
+    if call.branch:
+        saved = await svc.db.get(Order, order.id)
+        saved.branch = call.branch
     call.order_id, call.client_id = order.id, client.id
     return order
 

@@ -3,7 +3,7 @@
 import datetime as dt
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +11,13 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_owner
 from app.core.exceptions import BusinessRuleError, ConflictError, ForbiddenError, NotFoundError
 from app.modules.dashboard.journey import ACTION_NAMES, DashboardData
-from app.modules.dashboard.models import AccountingSync, JourneyLink, OrderMilestone, Settlement
+from app.modules.dashboard.models import (
+    AccountingSync,
+    JourneyLink,
+    OrderMilestone,
+    PaymentCoverage,
+    Settlement,
+)
 from app.modules.dashboard.overview import (
     avito_events,
     call_entries,
@@ -60,12 +66,12 @@ async def scope_for(db: Db, actor: Actor):
 Allowed = Annotated[Scope, Depends(scope_for)]
 
 
-async def project(db: Db, scope: Allowed, filters: Filters):
+async def project(db: Db, scope: Allowed, filters: Filters, request: Request = None):
     scope.allow_branch(filters.branch)
     now = dt.datetime.now(dt.UTC)
     return await DashboardData(
         db, scope, Period.from_filters(filters, now), filters.branch, now
-    ).load()
+    ).load(summary_only=request is not None and request.url.path.endswith("/summary"))
 
 
 Data = Annotated[DashboardData, Depends(project)]
@@ -414,6 +420,19 @@ async def import_accounting(body: AccountingImport, db: Db, scope: Allowed):
     sync = await db.get(AccountingSync, org)
     start, end = utc(body.covered_from), utc(body.covered_to)
     now = dt.datetime.now(dt.UTC)
+    spans = (
+        await db.scalars(
+            select(PaymentCoverage).where(
+                PaymentCoverage.organization_id == org,
+                PaymentCoverage.covered_from <= end,
+                PaymentCoverage.covered_to >= start,
+            )
+        )
+    ).all()
+    for span in spans:
+        start, end = min(start, utc(span.covered_from)), max(end, utc(span.covered_to))
+        await db.delete(span)
+    db.add(PaymentCoverage(organization_id=org, covered_from=start, covered_to=end))
     if sync is None:
         sync = AccountingSync(organization_id=org)
         db.add(sync)

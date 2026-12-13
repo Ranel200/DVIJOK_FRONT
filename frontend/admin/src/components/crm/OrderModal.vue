@@ -50,10 +50,40 @@
             :readonly="isView"
             :required="!isView && !isEdit"
             :hide-appointment="isSchedule"
-            :lock-client="Boolean(initialClient)"
+            :lock-client="Boolean(initialClient || draft.clientId)"
             block-class="order-form__block--client"
           />
-          <OrderCarFields :draft="draft" :readonly="isView" :required="!isView && !isEdit" />
+          <div v-if="mode === 'create' && !initialClient">
+            <button type="button" class="text-primary" v-if="draft.clientId" @click="resetClient"
+              >Выбрать другого клиента</button
+            >
+            <button type="button" class="text-primary" v-else @click="lookupClient"
+              >Найти по телефону или имени</button
+            >
+            <p v-if="lookupInfo" role="status">{{ lookupInfo }}</p>
+            <button
+              type="button"
+              class="block q-py-xs text-primary"
+              v-for="match in matches"
+              :key="match.id"
+              @click="selectClient(match)"
+            >
+              {{ match.full_name }} · {{ match.phone }} · №{{ match.id }}
+            </button>
+          </div>
+          <BaseSelect
+            v-if="cars.length && !isView"
+            :model-value="draft.vehicleId"
+            :options="carOptions"
+            placeholder="Автомобиль клиента"
+            block
+            @update:model-value="chooseCar"
+          />
+          <OrderCarFields
+            :draft="draft"
+            :readonly="isView || Boolean(draft.vehicleId)"
+            :required="!isView && !isEdit"
+          />
         </BaseScrollbar>
 
         <template v-else>
@@ -288,11 +318,28 @@
 
         <OrderCarFields v-else :draft="draft" :required="!isEdit" />
 
-        <AvitoHistory v-if="modelValue && isView && order?.id && auth.canAccess('avito')" :order-id="Number(order.id)" />
+        <AvitoHistory
+          v-if="modelValue && isView && order?.id && auth.canAccess('avito')"
+          :order-id="Number(order.id)"
+        />
         <p v-if="saveError" class="text-negative" role="alert">{{ saveError }}</p>
         <div v-if="!readOnlyView" class="order-form__actions">
           <template v-if="isView">
-            <BaseButton color="red" size="lg" @click="emit('delete', props.order)">
+            <BaseButton
+              v-if="order?.status !== 'done' && canCancel"
+              color="blue2"
+              size="lg"
+              :loading="saving"
+              @click="emit('cancel-order')"
+            >
+              Отменить заказ
+            </BaseButton>
+            <BaseButton
+              v-if="auth.isOwner && order?.status !== 'done' && !order?.documents?.length"
+              color="red"
+              size="lg"
+              @click="emit('delete', props.order)"
+            >
               Удалить заказ
             </BaseButton>
             <BaseButton color="blue2" size="lg" @click="emit('edit')">
@@ -360,6 +407,7 @@ const props = defineProps({
     default: 0
   },
   readOnlyView: Boolean,
+  canCancel: Boolean,
   initialClient: { type: Object, default: null },
   allowedMechanicIds: { type: Array, default: null },
   allowedMasterUserIds: { type: Array, default: null },
@@ -375,12 +423,86 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'save', 'edit', 'delete', 'documents-changed'])
+const emit = defineEmits([
+  'update:modelValue',
+  'save',
+  'edit',
+  'delete',
+  'cancel-order',
+  'documents-changed'
+])
 
 const auth = useAuthStore()
 const scheduleFilter = useScheduleFilterStore()
 const form = createFormValidation()
 const draft = reactive(createEmptyDraft())
+const cars = ref([])
+const matches = ref([])
+const lookupInfo = ref('')
+let lookupSeq = 0
+function resetClient() {
+  lookupSeq++
+  lookupInfo.value = ''
+  cars.value = []
+  matches.value = []
+  Object.assign(draft, { clientId: null, clientName: '', phone: '', email: '' })
+  chooseCar(null)
+}
+async function lookupClient() {
+  const query = draft.phone.replace(/\D/g, '').length > 1 ? draft.phone : draft.clientName.trim()
+  const seq = ++lookupSeq
+  matches.value = []
+  if (!query) {
+    lookupInfo.value = 'Введите телефон или имя'
+    return
+  }
+  lookupInfo.value = 'Ищем клиентов…'
+  try {
+    const data = await crmApi.findCustomers(query)
+    if (seq !== lookupSeq) return
+    matches.value = data.items.filter(item => item.is_active)
+    lookupInfo.value = matches.value.length ? 'Выберите клиента' : 'Совпадений нет'
+  } catch {
+    if (seq === lookupSeq) lookupInfo.value = 'Ошибка поиска. Попробуйте ещё раз.'
+  }
+}
+async function selectClient(match) {
+  const seq = ++lookupSeq
+  try {
+    const client = await crmApi.customer(match.id)
+    if (seq !== lookupSeq) return
+    resetClient()
+    Object.assign(draft, {
+      clientId: client.id,
+      clientName: client.full_name,
+      phone: client.phone,
+      email: client.email || ''
+    })
+    cars.value = client.vehicles || []
+  } catch {
+    if (seq === lookupSeq) lookupInfo.value = 'Не удалось загрузить карточку'
+  }
+}
+const carOptions = computed(() => [
+  { value: '', label: 'Добавить автомобиль' },
+  ...cars.value.map(car => ({
+    value: car.id,
+    label: [car.make, car.model, car.license_plate].filter(Boolean).join(' ')
+  }))
+])
+function chooseCar(id) {
+  const car = cars.value.find(item => item.id === id)
+  Object.assign(draft, {
+    vehicleId: id,
+    plate: car?.license_plate || '',
+    brand: car?.make || '',
+    model: car?.model || '',
+    year: String(car?.year || ''),
+    color: car?.color || '',
+    vin: car?.vin || '',
+    mileage: String(car?.mileage ?? '')
+  })
+}
 const lineDraft = reactive(emptyLine())
 const serviceOptions = ref([])
 const masterOptions = ref([])
@@ -405,7 +527,9 @@ const viewDocuments = computed(() => localDocuments.value)
 const appointmentMasterOptions = computed(() =>
   props.allowedMasterUserIds === null
     ? masterOptions.value
-    : masterOptions.value.filter(option => props.allowedMasterUserIds.includes(Number(option.value)))
+    : masterOptions.value.filter(option =>
+        props.allowedMasterUserIds.includes(Number(option.value))
+      )
 )
 
 const viewServiceLines = computed(() => {
@@ -467,6 +591,21 @@ watch(
   async ([open]) => {
     if (!open) return
 
+    lookupSeq++
+    matches.value = []
+    lookupInfo.value = ''
+    cars.value = []
+    const clientId = props.initialClient?.clientId
+    if (clientId && props.mode === 'create') {
+      crmApi
+        .customer(clientId)
+        .then(result => {
+          if (props.initialClient?.clientId === clientId) cars.value = result.vehicles || []
+        })
+        .catch(() => {
+          cars.value = []
+        })
+    }
     form.reset()
     localDocuments.value = Array.isArray(props.order?.documents) ? [...props.order.documents] : []
 
@@ -526,6 +665,9 @@ function onSelectAvailable({ date, time, employeeId, employeeUserId }) {
 
 function createEmptyDraft() {
   return {
+    clientId: null,
+    vehicleId: null,
+    operationKey: crypto.randomUUID(),
     status: 'new',
     clientName: '',
     phone: '',
@@ -778,7 +920,7 @@ async function printAllDocuments() {
 }
 
 function onSave() {
-  if (!form.validate()) return
+  if (props.saving || !form.validate()) return
 
   const lines = draft.lines.map(line => ({
     serviceId: line.serviceId,
@@ -795,6 +937,11 @@ function onSave() {
   const amount = lines.reduce((sum, line) => sum + lineTotal(line), 0)
 
   emit('save', {
+    ...(!props.order?.id && {
+      operationKey: draft.operationKey,
+      clientId: draft.clientId || null,
+      vehicleId: draft.vehicleId || null
+    }),
     id: props.order?.id || null,
     number: props.order?.number || 0,
     status: draft.status,

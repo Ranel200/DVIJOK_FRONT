@@ -58,8 +58,16 @@ class CallCenterService:
         self.organization_id = organization_id
         self.clients = ClientRepository(session, organization_id)
 
+    allowed_branches: set[str] | None = None
+
+    def visibility(self):
+        org = Call.organization_id == self.organization_id
+        if self.allowed_branches is None:
+            return org
+        return org & Call.branch.in_(self.allowed_branches)
+
     async def call(self, call_id: int, *, lock: bool = False) -> Call:
-        stmt = select(Call).where(Call.id == call_id, Call.organization_id == self.organization_id)
+        stmt = select(Call).where(Call.id == call_id, self.visibility())
         call = await self.db.scalar(stmt.with_for_update() if lock else stmt)
         if call is None:
             raise NotFoundError("Звонок не найден")
@@ -113,7 +121,7 @@ class CallCenterService:
             & (Task.status != TaskStatus.DONE)
         )
         stmt = select(Call, Task).options(selectinload(Task.assignee)).outerjoin(Task, opened)
-        conditions = [Call.organization_id == self.organization_id]
+        conditions = [self.visibility()]
         if tab == "missed":
             conditions.append(Call.status == "missed")
         if tab == "callbacks":
@@ -475,7 +483,7 @@ class CallCenterService:
                     ScheduleSlot.order_id == Order.id,
                 )
                 .where(
-                    Call.organization_id == self.organization_id,
+                    self.visibility(),
                     Order.organization_id == self.organization_id,
                     Order.status != OrderStatus.CANCELLED,
                 )

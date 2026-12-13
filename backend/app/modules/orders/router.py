@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, statu
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_roles
+from app.core.dependencies import get_current_user, require_feature, require_owner
 from app.core.exceptions import BusinessRuleError
 from app.core.pagination import Page, PaginationParams
 from app.modules.mechanics.repository import MechanicRepository
@@ -41,10 +41,11 @@ from app.modules.schedule.service import ScheduleService
 from app.modules.users.models import User
 from app.shared.enums import OrderSource, OrderStatus, UserRole
 
-router = APIRouter(prefix="/orders", tags=["orders"], dependencies=[Depends(get_current_user)])
 
-manage = require_roles(UserRole.ADMIN, UserRole.MANAGER)
-staff = require_roles(UserRole.ADMIN, UserRole.MANAGER, UserRole.MECHANIC)
+
+manage = require_feature("crm", UserRole.ADMIN, UserRole.MANAGER)
+staff = require_feature("crm", UserRole.ADMIN, UserRole.MANAGER, UserRole.MECHANIC)
+router = APIRouter(prefix="/orders", tags=["orders"], dependencies=[Depends(staff)])
 
 
 def get_order_service(
@@ -162,6 +163,8 @@ async def cancel_order_reservation(
     service: OrderService = Depends(get_order_service),
 ) -> None:
     order = await service.lock(order_id)
+    if order.status in {OrderStatus.CANCELLED, OrderStatus.DONE}:
+        raise BusinessRuleError("Закрытый заказ нельзя изменить")
     schedule = ScheduleService(ScheduleRepository(db, current_user.organization_id))
     slot = await schedule.repo.get_slot_by_order(order_id)
     if slot is not None:
@@ -390,7 +393,7 @@ async def remove_order_item(
 
 
 @router.delete(
-    "/{order_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(manage)]
+    "/{order_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_owner)]
 )
 async def delete_order(order_id: int, service: OrderService = Depends(get_order_service)) -> None:
     await service.delete(order_id)

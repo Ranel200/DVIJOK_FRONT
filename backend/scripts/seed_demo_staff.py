@@ -7,6 +7,7 @@ script adds the employees to the organization owned by ``admin@komit.ru``;
 
 import asyncio
 import os
+import secrets
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -129,14 +130,14 @@ async def main() -> None:
             raise RuntimeError(f"Владелец {OWNER_EMAIL} не найден; сначала запустите seed")
 
         employees = EmployeeService(session, owner.organization_id)
-        for item in STAFF:
+        for entry in STAFF:
+            item = {**entry, "login": "dvijok_demo_" + entry["login"]}
             existing = (
                 await session.execute(select(User).where(User.login == item["login"]))
             ).scalar_one_or_none()
             common = {
                 "email": item["email"],
                 "login": item["login"],
-                "password": item["login"],
                 "full_name": item["name"],
                 "phone": item["phone"],
                 "role": item["role"],
@@ -148,6 +149,7 @@ async def main() -> None:
                 created = await employees.create(
                     EmployeeCreate(
                         **common,
+                        password=secrets.token_urlsafe(24),
                         hourly_rate=Decimal(0),
                         commission_percent=Decimal(0),
                     )
@@ -156,9 +158,7 @@ async def main() -> None:
                 action = "создан"
             else:
                 if existing.organization_id != owner.organization_id:
-                    raise RuntimeError(
-                        f"Логин {item['login']} уже занят в другой организации"
-                    )
+                    raise RuntimeError(f"Логин {item['login']} уже занят в другой организации")
                 updated = await employees.update(existing.id, EmployeeUpdate(**common))
                 user_id = updated.id
                 action = "обновлён"
@@ -173,7 +173,7 @@ async def main() -> None:
 
         await session.commit()
         print(f"Организация: {owner.organization_id}; владелец: {OWNER_EMAIL}")
-        print("Пароль каждого демо-сотрудника совпадает с логином.")
+        print("Для входа задайте сотруднику пароль в настройках.")
     await engine.dispose()
 
 

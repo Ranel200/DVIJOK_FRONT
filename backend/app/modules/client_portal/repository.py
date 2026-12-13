@@ -85,9 +85,7 @@ class ClientPortalRepository:
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def organization_last_visits(
-        self, client_account_id: int
-    ) -> dict[int, datetime]:
+    async def organization_last_visits(self, client_account_id: int) -> dict[int, datetime]:
         stmt = (
             select(Order.organization_id, func.max(Order.created_at))
             .join(Client, Client.id == Order.client_id)
@@ -96,7 +94,7 @@ class ClientPortalRepository:
         )
         result = await self.session.execute(stmt)
         visits: dict[int, datetime] = {}
-        for organization_id, value in result.tuples():
+        for organization_id, value in result:
             visits[organization_id] = value
         return visits
 

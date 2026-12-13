@@ -7,6 +7,7 @@ schedule, services, mechanics, organizations) — межмодульная ор�
 
 import calendar
 import datetime as dt
+import hashlib
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -756,6 +757,7 @@ class ClientPortalService:
         organization_id: int,
         client: Client,
         vehicle: Vehicle,
+        order_id: int,
     ) -> tuple[Order | None, ScheduleSlot | None]:
         client_repo = ClientRepository(self.session, organization_id)
         if await client_repo.lock(client.id) is None:
@@ -764,11 +766,12 @@ class ClientPortalService:
             self.session,
             organization_id,
         ).get_reschedulable_client_order_for_update(
+            order_id=order_id,
             client_id=client.id,
             vehicle_id=vehicle.id,
         )
-        if order is None:
-            return None, None
+        if order is None or order.documents or not order.scheduled_at:
+            raise NotFoundError("Запись недоступна для переноса")
         slot = await ScheduleRepository(
             self.session,
             organization_id,
@@ -787,6 +790,7 @@ class ClientPortalService:
         schedule: ScheduleService,
         duration_minutes: int,
         source: OrderSource,
+        operation_key: str,
         existing_order: Order | None = None,
         existing_slot: ScheduleSlot | None = None,
     ) -> BookingRead:
@@ -819,6 +823,7 @@ class ClientPortalService:
                 ),
             )
             order = await order_service.replace_items(existing_order.id, [item])
+        order.operation_key = operation_key
         title = f"{vehicle.make} {vehicle.model} — {selected_service.name}"
         if existing_slot is None:
             slot = await schedule.reserve(
@@ -848,6 +853,36 @@ class ClientPortalService:
             start_time=start_time,
             end_time=slot.end_time,
         )
+
+    async def _previous_booking(self, client, vehicle, data):
+        digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
+        key = f"booking:{client.id}:{digest}"
+        previous = await self.session.scalar(
+            select(Order).where(
+                Order.organization_id == client.organization_id,
+                Order.client_id == client.id,
+                Order.vehicle_id == vehicle.id,
+                Order.operation_key == key,
+            )
+        )
+        if previous is not None:
+            slot = await ScheduleRepository(self.session, client.organization_id).get_slot_by_order(
+                previous.id
+            )
+            if slot is not None and previous.status == OrderStatus.NEW:
+                return key, BookingRead(
+                    order_id=previous.id,
+                    number=previous.number,
+                    organization_id=client.organization_id,
+                    status=previous.status,
+                    mechanic_id=slot.mechanic_id,
+                    slot_id=slot.id,
+                    start_time=slot.start_time,
+                    end_time=slot.end_time,
+                )
+            previous.operation_key = None
+            await self.session.flush()
+        return key, None
 
     async def create_frontend_booking(
         self,
@@ -910,11 +945,17 @@ class ClientPortalService:
                 client.id,
                 data.car_id,
             )
-        existing_order, existing_slot = await self._reschedulable_frontend_booking(
-            organization_id=organization_id,
-            client=client,
-            vehicle=vehicle,
-        )
+        key, previous = await self._previous_booking(client, vehicle, data)
+        if previous:
+            return previous
+        existing_order, existing_slot = None, None
+        if data.reschedule_id is not None:
+            existing_order, existing_slot = await self._reschedulable_frontend_booking(
+                organization_id=organization_id,
+                client=client,
+                vehicle=vehicle,
+                order_id=data.reschedule_id,
+            )
         (
             selected_service,
             start_time,
@@ -939,6 +980,7 @@ class ClientPortalService:
             schedule=schedule,
             duration_minutes=duration_minutes,
             source=OrderSource.WEBSITE,
+            operation_key=key,
             existing_order=existing_order,
             existing_slot=existing_slot,
         )
@@ -967,11 +1009,15 @@ class ClientPortalService:
                 license_plate=data.client.plate,
             ),
         )
-        existing_order, existing_slot = await self._reschedulable_frontend_booking(
-            organization_id=organization_id,
-            client=client,
-            vehicle=vehicle,
-        )
+        key, previous = await self._previous_booking(client, vehicle, data)
+        if previous:
+            return PublicBookingRead(
+                number=previous.number,
+                status=previous.status,
+                start_time=previous.start_time,
+                end_time=previous.end_time,
+            )
+        existing_order, existing_slot = None, None
         (
             selected_service,
             start_time,
@@ -996,6 +1042,7 @@ class ClientPortalService:
             schedule=schedule,
             duration_minutes=duration_minutes,
             source=OrderSource.REFERRAL,
+            operation_key=key,
             existing_order=existing_order,
             existing_slot=existing_slot,
         )
@@ -1183,7 +1230,7 @@ class ClientPortalService:
         statuses = [
             ClientRepairStatus(
                 id="booked",
-                title="Записан",
+                title="Записан" if order.scheduled_at else "Уточняем время",
                 subtitle=self._local_datetime(order.scheduled_at),
                 color="#093095",
                 state=state(0),
@@ -1349,7 +1396,9 @@ class ClientPortalService:
                         ClientMessengerBinding.is_active.is_(True),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         }
         for bot_id, fallback, icon, url in (
             (
@@ -1371,8 +1420,7 @@ class ClientPortalService:
                             client_account_id,
                             NotificationChannel(bot_id if bot_id != "tg" else "telegram"),
                         ),
-                        connected=("telegram" if bot_id == "tg" else bot_id)
-                        in connected_channels,
+                        connected=("telegram" if bot_id == "tg" else bot_id) in connected_channels,
                     )
                 )
         return ClientCarsRead(cars=result, bots=bots)
@@ -1407,15 +1455,17 @@ class ClientPortalService:
             return "in_progress"
         if status in {OrderStatus.APPROVAL, OrderStatus.AGREEMENT, OrderStatus.WAITING}:
             return "approval"
-        if status in {OrderStatus.DONE, OrderStatus.CANCELLED}:
+        if status == OrderStatus.CANCELLED:
+            return "cancelled"
+        if status == OrderStatus.DONE:
             return "completed"
         return "new"
 
-    async def frontend_history(self, client_account_id: int) -> ClientHistoryRead:
-        orders, _ = await self.repo.list_orders_by_account(
+    async def frontend_history(self, client_account_id: int, *, offset=0) -> ClientHistoryRead:
+        orders, total = await self.repo.list_orders_by_account(
             client_account_id,
-            limit=1000,
-            offset=0,
+            limit=50,
+            offset=offset,
         )
         organizations = {
             organization_id: await self.repo.get_organization_any(organization_id)
@@ -1425,8 +1475,19 @@ class ClientPortalService:
         for order in orders:
             organization = organizations.get(order.organization_id)
             date_value = order.scheduled_at or order.created_at
+            if date_value.tzinfo is None:
+                date_value = date_value.replace(tzinfo=dt.UTC)
+            date_value = date_value.astimezone(ZoneInfo(settings.SCHEDULE_TIMEZONE))
             items.append(
                 ClientHistoryItem(
+                    shop_id=str(order.organization_id),
+                    can_reschedule=(
+                        order.status == OrderStatus.NEW
+                        and order.created_by_id is None
+                        and order.vehicle_id is not None
+                        and order.scheduled_at is not None
+                        and not order.documents
+                    ),
                     id=str(order.id),
                     title=self._order_services(order),
                     status=self._frontend_history_status(order.status),
@@ -1437,14 +1498,18 @@ class ClientPortalService:
                     service_name=organization.name if organization else "Автосервис",
                     service_address=organization.legal_address if organization else "",
                     master=(order.mechanic.full_name if order.mechanic else "Мастер не назначен"),
-                    datetime=self._local_datetime(date_value),
+                    datetime=(
+                        "Уточняем время"
+                        if not order.scheduled_at and order.status == OrderStatus.NEW
+                        else self._local_datetime(date_value)
+                    ),
                     amount=float(order.total_amount),
                     order_number=order.number,
                     order_ready=bool(order.documents),
                     month_label=f"{_RU_MONTHS[date_value.month].capitalize()} {date_value.year}",
                 )
             )
-        return ClientHistoryRead(items=items)
+        return ClientHistoryRead(items=items, more=offset + len(items) < total)
 
     async def frontend_order_document(
         self,

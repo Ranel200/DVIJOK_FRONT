@@ -289,6 +289,14 @@ async def link_order(chat_id: int, data: LinkOrder, svc: Svc):
     mechanic_ids = profile.branch_mechanics.get(chat.branch)
     if mechanic_ids and order.mechanic_id and order.mechanic_id not in mechanic_ids:
         raise ConflictError("Заказ записан к мастеру другого филиала")
+    if chat.order_id and chat.order_id != order.id:
+        from sqlalchemy import update
+
+        await svc.db.execute(
+            update(AvitoMessage)
+            .where(AvitoMessage.chat_id == chat.id, AvitoMessage.order_id.is_(None))
+            .values(order_id=chat.order_id)
+        )
     chat.order_id = order.id
     return await svc.detail(chat_id)
 
@@ -298,7 +306,7 @@ async def book(chat_id: int, data: CrmOrderWrite, svc: Svc):
     chat, profile = await svc.chat(chat_id, lock=True)
     if not chat.branch:
         raise BusinessRuleError("Выберите филиал")
-    if chat.order_id:
+    if chat.order_id and chat.order_id != data.previous_order_id:
         return {"id": chat.order_id}
     if not data.reserve_slot or not data.date or not data.time:
         raise BusinessRuleError("Выберите дату и время записи")
@@ -318,12 +326,23 @@ async def book(chat_id: int, data: CrmOrderWrite, svc: Svc):
     if not mechanic_ids and len(profile.branches) > 1:
         raise BusinessRuleError("В настройках профиля назначьте мастеров филиалу")
     crm = CrmService(OrderRepository(svc.db, svc.organization_id), svc.actor)
+    svc.db.info["booking_branch"] = chat.branch
     order = await crm.create(
         data.model_copy(update={"source": OrderSource.AVITO}),
         selected_client=client,
         allowed_mechanic_ids=set(mechanic_ids) if mechanic_ids else None,
     )
+    if chat.order_id and chat.order_id != order.id:
+        from sqlalchemy import update
+
+        await svc.db.execute(
+            update(AvitoMessage)
+            .where(AvitoMessage.chat_id == chat.id, AvitoMessage.order_id.is_(None))
+            .values(order_id=chat.order_id)
+        )
     chat.order_id = order.id
+    saved = await svc.db.get(Order, order.id)
+    saved.branch = chat.branch
     await svc.action(chat, profile, "take")
     if profile.connected or profile.demo:
         await queue_message(

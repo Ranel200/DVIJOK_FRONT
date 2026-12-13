@@ -18,6 +18,7 @@ from app.shared.base_model import Base, IntPKMixin, TimestampMixin
 class ClientAccount(Base, IntPKMixin, TimestampMixin):
     __tablename__ = "client_accounts"
 
+    email: Mapped[str | None] = mapped_column(String(320))
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     full_name: Mapped[str | None] = mapped_column(String(255))
     telegram_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)

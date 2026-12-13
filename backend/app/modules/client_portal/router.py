@@ -218,10 +218,11 @@ async def frontend_cars(
 
 @router.get("/ui/history", response_model=ClientHistoryRead)
 async def frontend_history(
+    offset: int = Query(0, ge=0),
     client_account: ClientAccount = Depends(get_current_client),
     service: ClientPortalService = Depends(get_client_portal_service),
 ) -> ClientHistoryRead:
-    return await service.frontend_history(client_account.id)
+    return await service.frontend_history(client_account.id, offset=offset)
 
 
 @router.get("/ui/history/{order_id}/document", response_class=Response)

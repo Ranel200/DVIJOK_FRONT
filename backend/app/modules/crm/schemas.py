@@ -25,6 +25,12 @@ class CrmOrderLine(CrmModel):
 
 
 class CrmOrderWrite(CrmModel):
+    client_id: int | None = Field(default=None, gt=0, alias="clientId")
+    operation_key: str | None = Field(
+        default=None, min_length=16, max_length=64, alias="operationKey"
+    )
+    previous_order_id: int | None = Field(default=None, gt=0, alias="previousOrderId")
+    vehicle_id: int | None = Field(default=None, gt=0, alias="vehicleId")
     status: OrderStatus = OrderStatus.NEW
     client_name: str = Field(default="", max_length=255, alias="clientName")
     phone: str = Field(default="", max_length=20)
@@ -78,6 +84,10 @@ class CrmOrderWrite(CrmModel):
         if self.status in {OrderStatus.AGREEMENT, OrderStatus.CANCELLED}:
             raise ValueError("Этот статус не используется на CRM-доске")
         return self
+
+
+class Cancellation(CrmModel):
+    reason: str = Field(min_length=1, max_length=400)
 
 
 class CrmOrderStatusUpdate(CrmModel):

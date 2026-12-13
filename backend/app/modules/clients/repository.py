@@ -6,11 +6,12 @@ from decimal import Decimal
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.modules.clients.models import Client
+from app.modules.clients.models import Client, ClientPhone
 from app.modules.orders.models import Order
 from app.modules.vehicles.models import Vehicle
 from app.shared.base_repository import BaseRepository
 from app.shared.enums import ClientType, OrderStatus
+from app.shared.identifiers import normalize_phone
 
 
 class ClientRepository(BaseRepository[Client]):
@@ -58,10 +59,20 @@ class ClientRepository(BaseRepository[Client]):
             conditions.append(Client.client_type == client_type)
         if query:
             like = f"%{query}%"
+            phone = normalize_phone(query)
+            numbers = []
+            if phone:
+                numbers = [
+                    Client.normalized_phone == phone,
+                    Client.id.in_(
+                        select(ClientPhone.client_id).where(ClientPhone.normalized_phone == phone)
+                    ),
+                ]
             conditions.append(
                 or_(
                     Client.full_name.ilike(like),
                     Client.phone.ilike(like),
+                    *numbers,
                     Vehicle.make.ilike(like),
                     Vehicle.model.ilike(like),
                     Vehicle.license_plate.ilike(like),
@@ -92,6 +103,10 @@ class ClientRepository(BaseRepository[Client]):
                 0,
             ),
             func.max(func.coalesce(Order.completed_at, Order.created_at)),
-        ).where(Order.client_id == client_id, Order.organization_id == self.organization_id)
+        ).where(
+            Order.client_id == client_id,
+            Order.organization_id == self.organization_id,
+            Order.status != OrderStatus.CANCELLED,
+        )
         row = (await self.session.execute(stmt)).one()
         return int(row[0]), Decimal(row[1] or 0), row[2]

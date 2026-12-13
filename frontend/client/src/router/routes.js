@@ -56,7 +56,7 @@ const routes = [
       {
         path: 'booking',
         name: 'booking',
-        component: () => import('@/pages/BookingPage.vue'),
+        redirect: { name: 'home', query: { tab: 'book' } },
         meta: { title: 'Запись' }
       },
       {

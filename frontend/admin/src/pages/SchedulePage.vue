@@ -93,6 +93,7 @@
       variant="schedule"
       :order-number="0"
       :saving="orderSaving"
+      :save-error="saveError"
       @save="onSaveOrder"
     />
 
@@ -119,10 +120,17 @@ import { useScheduleFilterStore } from '@/stores/scheduleFilter.js'
 import { formatRuDateNumeric } from '@/utils/formatDateRu.js'
 
 const route = useRoute()
-const branchFilter = computed(() => typeof route.query.branch === 'string' ? route.query.branch : '')
-const allowedMechanicIds = computed(() => typeof route.query.mechanics === 'string'
-  ? route.query.mechanics.split(',').filter(id => /^[1-9]\d*$/.test(id)).map(Number)
-  : null)
+const branchFilter = computed(() =>
+  typeof route.query.branch === 'string' ? route.query.branch : ''
+)
+const allowedMechanicIds = computed(() =>
+  typeof route.query.mechanics === 'string'
+    ? route.query.mechanics
+        .split(',')
+        .filter(id => /^[1-9]\d*$/.test(id))
+        .map(Number)
+    : null
+)
 const authStore = useAuthStore()
 const scheduleFilter = useScheduleFilterStore()
 
@@ -164,6 +172,7 @@ const legendItems = computed(() => (isCalendar.value ? CALENDAR_LEGEND : STAFF_L
 const settingsOpen = ref(false)
 const orderOpen = ref(false)
 const orderSaving = ref(false)
+const saveError = ref('')
 const quickBookingOpen = ref(false)
 const quickBookingAppointment = ref(null)
 const quickBookingSaving = ref(false)
@@ -239,6 +248,8 @@ async function onQuickBookingAdd(payload) {
 }
 
 async function onSaveOrder(draft) {
+  if (orderSaving.value) return
+  saveError.value = ''
   orderSaving.value = true
   try {
     const created = await crmApi.createOrder(draft)
@@ -246,6 +257,8 @@ async function onSaveOrder(draft) {
     await refreshCalendar()
     savedMessage.value = `Заказ ${formatCrmOrderNumber(created.number)} создан!`
     savedOpen.value = true
+  } catch (error) {
+    saveError.value = error?.data?.message || 'Не удалось сохранить заказ'
   } finally {
     orderSaving.value = false
   }
@@ -294,7 +307,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
-.schedule__branch { padding: 0 20px 10px; font-weight: 650; }
+.schedule__branch {
+  padding: 0 20px 10px;
+  font-weight: 650;
+}
 .schedule-page {
   display: flex;
   flex-direction: column;

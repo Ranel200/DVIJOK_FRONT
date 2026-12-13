@@ -27,7 +27,12 @@
           >
             <router-link :to="item.to" class="admin-sidebar__link">
               <span class="admin-sidebar__icon">
-                <q-icon v-if="item.materialIcon" :name="item.materialIcon" size="24px" aria-hidden="true" />
+                <q-icon
+                  v-if="item.materialIcon"
+                  :name="item.materialIcon"
+                  size="24px"
+                  aria-hidden="true"
+                />
                 <img v-else :src="item.icon" alt="" />
               </span>
               <span class="admin-sidebar__label">{{ item.label }}</span>
@@ -94,6 +99,8 @@ const logoutConfirmOpen = ref(false)
 const visibleNavigation = computed(() =>
   adminNavigation.filter(item => {
     const routeName = item.to?.name
+    if (routeName === 'branches') return authStore.isOwner
+    if (routeName === 'work-orders') return authStore.canAccess('crm') && authStore.isAdministrator
     if (STAFF_ACCESS_KEYS.includes(routeName)) return authStore.canAccess(routeName)
     return true
   })

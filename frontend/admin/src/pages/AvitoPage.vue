@@ -146,14 +146,14 @@
               <BaseButton v-if="chat.order" text color="blue1" size="sm" @click="showOrder"
                 >Заказ №{{ chat.order.number }}</BaseButton
               >
-              <template v-else>
+              <template v-if="chat.client">
                 <BaseButton
                   v-if="canBook"
                   color="blue2"
                   size="sm"
                   :disable="!chat.branch || chat.booking_mechanic_ids?.length === 0"
                   @click="openBooking"
-                  >Записать в сервис</BaseButton
+                  >{{ chat.order ? 'Новая запись' : 'Записать в сервис' }}</BaseButton
                 >
                 <span
                   v-if="canBook && chat.branch && chat.booking_mechanic_ids?.length === 0"
@@ -611,6 +611,7 @@ function openBooking() {
   bookingMechanicIds.value = chat.value.booking_mechanic_ids
   bookingMasterUserIds.value = chat.value.booking_master_user_ids
   bookingClient.value = {
+    clientId: client.id,
     clientName: client.name,
     phone: client.phone,
     status: 'primary',
@@ -625,7 +626,7 @@ async function saveBooking(payload) {
   orderError.value = ''
   const id = chat.value.id
   try {
-    await avitoApi.book(id, payload)
+    await avitoApi.book(id, { ...payload, previousOrderId: chat.value.order?.id || null })
     orderOpen.value = false
     await Promise.all([loadList(), refreshChat(id, { move: true })])
   } catch (error) {

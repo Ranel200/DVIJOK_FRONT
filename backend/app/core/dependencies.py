@@ -43,6 +43,10 @@ async def get_current_user(
     user = await UserRepository(db).get_unscoped(int(subject))
     if user is None or not user.is_active:
         raise UnauthorizedError("Пользователь не найден или неактивен")
+    from app.core.branch_scope import limit_to_branches
+
+    db.info["actor_id"] = user.id
+    await limit_to_branches(db, user)
     request.state.staff_session_id = payload.get("sid")
     return user
 
@@ -81,15 +85,11 @@ async def require_platform_owner(user: User = Depends(get_current_user)) -> User
         if value.strip()
     }
     user_identifiers = {
-        value.strip().lower()
-        for value in (user.email, user.login, user.phone)
-        if value
+        value.strip().lower() for value in (user.email, user.login, user.phone) if value
     }
     explicitly_allowed = bool(identifiers & user_identifiers)
     local_owner = (
-        not settings.is_production
-        and settings.PLATFORM_ADMIN_ALLOW_OWNER_IN_DEV
-        and user.is_owner
+        not settings.is_production and settings.PLATFORM_ADMIN_ALLOW_OWNER_IN_DEV and user.is_owner
     )
     if not explicitly_allowed and not local_owner:
         raise ForbiddenError("Доступно только создателю платформы")

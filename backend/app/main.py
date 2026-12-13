@@ -28,6 +28,7 @@ from app.modules.dashboard.router import router as dashboard_router
 from app.modules.employees.router import router as employees_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.mechanics.router import router as mechanics_router
+from app.modules.network.router import router as network_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.service import NotificationDispatcher
 from app.modules.orders.router import router as orders_router
@@ -53,6 +54,7 @@ ROUTERS = [
     crm_router,
     avito_router,
     dashboard_router,
+    network_router,
     call_center_router,
     webhook_router,
     clients_router,

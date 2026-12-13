@@ -55,15 +55,16 @@ const mockYourServices = [
 ]
 
 const sandboxBookingCode = import.meta.env.DVIJOK_SANDBOX_BOOKING_CODE
-const sandboxWorkshop = CLIENT_SANDBOX && sandboxBookingCode
-  ? {
-      id: 'dvijok-workshop',
-      name: 'DVIJOK',
-      logo: '/client/icons/logo.png',
-      description: 'Диагностика, техническое обслуживание и ремонт автомобилей.',
-      publicBookingCode: sandboxBookingCode
-    }
-  : null
+const sandboxWorkshop =
+  CLIENT_SANDBOX && sandboxBookingCode
+    ? {
+        id: 'dvijok-workshop',
+        name: 'DVIJOK',
+        logo: '/client/icons/logo.png',
+        description: 'Диагностика, техническое обслуживание и ремонт автомобилей.',
+        publicBookingCode: sandboxBookingCode
+      }
+    : null
 
 const mockAllServices = [
   {
@@ -281,9 +282,14 @@ export const authApi = {
     return { token, user: clientUser(profile) }
   },
 
-  async updateProfile({ name }) {
+  async updateProfile({ name, email, marketing, transfer }) {
     if (USE_MOCK) return mockOk({ name })
-    const profile = await http.patch('/client-auth/me', { full_name: name })
+    const profile = await http.patch('/client-auth/me', {
+      full_name: name,
+      email: email === '' ? null : email,
+      consent_marketing: marketing,
+      consent_transfer: transfer
+    })
     return clientUser(profile)
   },
 
@@ -298,7 +304,9 @@ export const servicesApi = {
   async list(params = {}) {
     if (USE_MOCK) {
       const query = params.query || ''
-      const yourServices = sandboxWorkshop ? [sandboxWorkshop, ...mockYourServices] : mockYourServices
+      const yourServices = sandboxWorkshop
+        ? [sandboxWorkshop, ...mockYourServices]
+        : mockYourServices
       return mockOk({
         city: 'г. Казань',
         yours: yourServices.filter(item => matchesService(item, query)),
@@ -344,7 +352,8 @@ async function publicBookingRequest(code, suffix = '', { params, payload } = {})
     })
   })
   const data = await response.json()
-  if (!response.ok) throw new ApiError('Не удалось выполнить запись', { status: response.status, data })
+  if (!response.ok)
+    throw new ApiError('Не удалось выполнить запись', { status: response.status, data })
   return data
 }
 
@@ -594,7 +603,9 @@ const mockBots = [
 ]
 
 // Preserve the original test plates even if someone edits the local test garage.
-const sandboxPlates = new Map(mockCars.map(({ id, plate, plateType }) => [id, { plate, plateType }]))
+const sandboxPlates = new Map(
+  mockCars.map(({ id, plate, plateType }) => [id, { plate, plateType }])
+)
 
 export const carsApi = {
   async list() {

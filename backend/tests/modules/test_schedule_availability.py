@@ -28,9 +28,7 @@ async def _create_order(auth_client) -> int:
         json={"full_name": "Клиент календаря", "phone": "+79991112233"},
     )
     if client.status_code == 409:
-        listing = await auth_client.get(
-            f"{API}/clients", params={"query": "+79991112233"}
-        )
+        listing = await auth_client.get(f"{API}/clients", params={"query": "+79991112233"})
         client_id = listing.json()["items"][0]["id"]
     else:
         assert client.status_code == 201, client.text
@@ -148,9 +146,7 @@ async def test_explicit_reservation_removes_slot_and_prevents_double_booking(aut
     assert body["timezone"] == "Europe/Moscow"
     selected_day = next(item for item in body["days"] if item["date"] == day.isoformat())
     busy = next(
-        block
-        for block in selected_day["slots"]["10:00"]
-        if block["employeeId"] == mechanic_id
+        block for block in selected_day["slots"]["10:00"] if block["employeeId"] == mechanic_id
     )
     assert busy["status"] == "busy"
     assert busy["orderId"] == order_a
@@ -213,3 +209,42 @@ async def test_staff_order_cannot_bypass_explicit_reservation(auth_client):
     )
     assert response.status_code == 422
     assert "reservation" in response.json()["detail"]
+
+
+async def test_calendar_changes_follow_order_and_are_logged(auth_client, session_factory):
+    from sqlalchemy import select
+
+    from app.modules.orders.models import OrderChange
+
+    mechanic = await _create_mechanic(auth_client)
+    order = await _create_order(auth_client)
+    calendar = f"{API}/schedule/slots"
+    start = dt.datetime.combine(_future_weekday(), dt.time(9), dt.UTC)
+
+    def interval(hour):
+        return {
+            "start_time": (start + dt.timedelta(hours=hour)).isoformat(),
+            "end_time": (start + dt.timedelta(hours=hour + 1)).isoformat(),
+        }
+
+    payload = {"mechanic_id": mechanic, "order_id": order, **interval(0)}
+    first = await auth_client.post(calendar, json=payload)
+    assert first.status_code == 201, first.text
+    duplicate = await auth_client.post(calendar, json={**payload, **interval(1)})
+    assert duplicate.status_code == 422
+    path = f"{calendar}/{first.json()['id']}"
+    assert (await auth_client.patch(path, json=interval(2))).status_code == 200
+    view = (await auth_client.get(f"{API}/orders/{order}")).json()
+    assert view["mechanic_id"] == mechanic and "11:00" in view["scheduled_at"]
+    assert (await auth_client.delete(path)).status_code == 204
+    view = (await auth_client.get(f"{API}/orders/{order}")).json()
+    assert view["mechanic_id"] is None and view["scheduled_at"] is None
+    async with session_factory() as session:
+        events = (
+            await session.scalars(
+                select(OrderChange).where(OrderChange.order_id == order).order_by(OrderChange.id)
+            )
+        ).all()
+        assert events[0].action == "create"
+        assert events[-1].actor_id and events[-1].changes["scheduled_at"][1] is None
+        assert "11:00" in events[-1].changes["scheduled_at"][0]

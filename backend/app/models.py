@@ -21,6 +21,7 @@ from app.modules.dashboard.models import (
 from app.modules.employees.models import EmployeeDocument
 from app.modules.inventory.models import InventoryItem, StockMovement
 from app.modules.mechanics.models import Mechanic
+from app.modules.network.models import Offer, Workshop
 from app.modules.notifications.models import (
     ClientMessengerBinding,
     ClientMessengerLinkToken,
@@ -38,6 +39,8 @@ from app.modules.vehicles.models import Vehicle
 from app.shared.base_model import Base
 
 __all__ = [
+    "Workshop",
+    "Offer",
     "Base",
     "AccountingSync",
     "JourneyLink",

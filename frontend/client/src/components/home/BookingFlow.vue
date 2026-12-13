@@ -1,5 +1,9 @@
 <template>
   <div class="booking-flow">
+    <strong v-if="reschedule?.canReschedule"
+      >Перенос записи №{{ reschedule.orderNumber }} с {{ reschedule.datetime }} ·
+      {{ reschedule.carBrand }} {{ reschedule.carPlate }}</strong
+    >
     <div class="booking-flow__head">
       <div class="booking-flow__head-row">
         <div class="booking-flow__title-row">
@@ -167,7 +171,7 @@
       <div class="booking-modal-actions">
         <p v-if="submitError" class="booking-modal-error" role="alert">{{ submitError }}</p>
         <BaseButton color="green" size="sm" block :loading="submitting" @click="onConfirmBooking">
-          Подтвердить запись
+          {{ reschedule?.canReschedule ? 'Подтвердить перенос' : 'Подтвердить запись' }}
         </BaseButton>
         <BaseButton
           color="blue2"
@@ -184,7 +188,9 @@
     <BaseModal v-model="successOpen" persistent>
       <div class="booking-modal-success">
         <p class="booking-modal-success__title">Вы успешно записаны!</p>
-        <p v-if="bookingNumber" class="booking-modal-success__note">Номер записи {{ bookingNumber }}</p>
+        <p v-if="bookingNumber" class="booking-modal-success__note"
+          >Номер записи {{ bookingNumber }}</p
+        >
         <p v-else class="booking-modal-success__note">Ваша запись добавлена в раздел “Моё авто”</p>
       </div>
 
@@ -207,6 +213,7 @@ import ChevronIcon from '@/components/ui/ChevronIcon.vue'
 import { useAuthStore } from '@/stores/auth.js'
 
 const props = defineProps({
+  reschedule: Object,
   serviceId: {
     type: String,
     default: ''
@@ -302,7 +309,7 @@ const stepTitle = computed(() => STEP_TITLES[step.value - 1])
 const monthLabel = computed(() => MONTH_NAMES[monthCursor.value.getMonth()])
 
 const carSelectOptions = computed(() => [
-  { value: ADD_CAR_VALUE, label: '+ Добавить машину' },
+  ...(props.reschedule ? [] : [{ value: ADD_CAR_VALUE, label: '+ Добавить машину' }]),
   ...carOptions.value
 ])
 
@@ -470,7 +477,12 @@ async function onConfirmBooking() {
       })
       bookingNumber.value = booking.number
     } else {
-      await bookingApi.create({ shopId: props.serviceId, shopName: props.serviceName, ...form })
+      await bookingApi.create({
+        rescheduleId: props.reschedule?.canReschedule ? props.reschedule.id : undefined,
+        shopId: props.serviceId,
+        shopName: props.serviceName,
+        ...form
+      })
     }
     confirmOpen.value = false
     successOpen.value = true
@@ -508,6 +520,13 @@ async function loadOptions() {
   const data = await bookingApi.options({ shopId: props.serviceId })
   serviceOptions.value = data.serviceOptions
   carOptions.value = data.carOptions || []
+  if (props.reschedule?.carPlate) {
+    const normalize = s => s.replace(/\s/g, '').toUpperCase()
+    const matches = carOptions.value.filter(car =>
+      normalize(car.label).endsWith(normalize(props.reschedule.carPlate))
+    )
+    if (matches.length === 1) form.carId = matches[0].value
+  }
   masters.value = data.masters
   timeSlots.value = data.timeSlots
   if (!form.masterId && data.masters[0]) {
@@ -530,8 +549,15 @@ async function loadAvailability() {
   }
   try {
     const data = isPublicBooking.value
-      ? await bookingApi.publicAvailability(props.publicBookingCode, { ...params, specialistId: form.masterId })
-      : await bookingApi.availability({ ...params, shopId: props.serviceId, masterId: form.masterId })
+      ? await bookingApi.publicAvailability(props.publicBookingCode, {
+          ...params,
+          specialistId: form.masterId
+        })
+      : await bookingApi.availability({
+          ...params,
+          shopId: props.serviceId,
+          masterId: form.masterId
+        })
     if (request !== availabilityRequest) return
     availableDays.value = data.days
     availabilitySlots.value = data.slots || []

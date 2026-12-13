@@ -60,7 +60,16 @@ export function matchesCrmSearch(item, search) {
   const numberStr = String(item.number)
   const formatted = formatCrmOrderNumber(item.number).toLowerCase()
   const name = (item.clientName || '').toLowerCase()
-  return numberStr.includes(query) || formatted.includes(query) || name.includes(query)
+  const digits = query.replace(/\D/g, '')
+  return (
+    numberStr.includes(query) ||
+    formatted.includes(query) ||
+    name.includes(query) ||
+    [item.plate, item.carBrand, item.vin, item.phone].some(value =>
+      value?.toLowerCase().includes(query)
+    ) ||
+    Boolean(digits.length >= 4 && item.phone?.replace(/\D/g, '').includes(digits))
+  )
 }
 
 export function filterCrmDeals(deals, { search = '', statusFilter = [] } = {}) {

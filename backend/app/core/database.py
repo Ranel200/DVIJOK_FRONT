@@ -15,6 +15,7 @@ from app.core.config import settings
 _engine_kwargs: dict = {"echo": settings.DB_ECHO, "pool_pre_ping": True}
 if not settings.DATABASE_URL.startswith("sqlite"):
     _engine_kwargs.update(
+        connect_args={"server_settings": {"timezone": "UTC"}},
         pool_size=settings.DB_POOL_SIZE,
         max_overflow=settings.DB_MAX_OVERFLOW,
     )

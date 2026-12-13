@@ -34,10 +34,22 @@ class OrderMilestone(Base):
 
 class OrderStatusEvent(Base, IntPKMixin):
     __tablename__ = "dashboard_order_status_events"
+    actor_id: Mapped[int | None]
+    reason: Mapped[str | None] = mapped_column(String(400))
 
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(24))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentCoverage(Base, IntPKMixin):
+    __tablename__ = "payment_coverage"
+
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    covered_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    covered_to: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class AccountingSync(Base):

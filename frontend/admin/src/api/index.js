@@ -1243,12 +1243,32 @@ export const crmApi = {
       }))
       return mockOk(columns)
     }
-    return http.get('/crm/columns')
+    const limit = 200
+    let before
+    let columns
+    while (true) {
+      const page = await http.get('/crm/columns', { params: { limit, before } })
+      const ids = page.flatMap(col => col.items.map(item => item.id))
+      if (!columns) columns = page
+      else for (const col of page) columns.find(c => c.id === col.id).items.push(...col.items)
+      if (ids.length < limit) return columns
+      const next = Math.min(...ids)
+      if (next >= before) throw new Error('Не удалось получить следующую страницу заказов')
+      before = next
+    }
   },
 
   async listDeals() {
     if (USE_MOCK) return mockOk(mockCrmDeals.map(deal => ({ ...deal })))
     return http.get('/crm/deals')
+  },
+
+  async findCustomers(query) {
+    return http.get('/clients', { params: { query, limit: 20 } })
+  },
+
+  async customer(id) {
+    return http.get(`/clients/${id}`)
   },
 
   async getOrder(id) {
@@ -1336,6 +1356,10 @@ export const crmApi = {
   async updateOrderStatus(id, status) {
     if (USE_MOCK) return mockOk({ id, status })
     return http.patch(`/crm/orders/${id}/status`, { status })
+  },
+
+  async cancelOrder(id, reason) {
+    return http.post(`/crm/orders/${id}/cancel`, { reason })
   },
 
   async removeOrder(id) {

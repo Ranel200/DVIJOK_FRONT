@@ -57,6 +57,9 @@ export default defineRouter((/* { store, ssrContext } */) => {
       return { name: 'tariffs' }
     }
 
+    if (to.name === 'branches' && !auth.isOwner) return auth.homeRoute
+    if (to.name === 'work-orders' && (!auth.canAccess('crm') || !auth.isAdministrator))
+      return auth.homeRoute
     const permission = STAFF_ACCESS_KEYS.includes(to.name) ? to.name : null
     if (permission && !auth.canAccess(permission)) {
       return auth.homeRoute

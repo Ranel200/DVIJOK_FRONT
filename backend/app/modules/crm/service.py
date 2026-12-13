@@ -1,15 +1,16 @@
 """Оркестрация CRM поверх доменных клиентов, автомобилей и заказов."""
 
 import datetime as dt
+import hashlib
 from collections.abc import Iterable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.exceptions import BusinessRuleError, NotFoundError
-from app.modules.clients.models import Client
+from app.modules.clients.models import Client, ClientPhone
 from app.modules.crm.schemas import (
     CrmClientBrief,
     CrmColumn,
@@ -28,11 +29,13 @@ from app.modules.orders.schemas import (
     OrderItemCreate,
 )
 from app.modules.orders.service import OrderService
+from app.modules.organizations.models import Organization
 from app.modules.schedule.repository import ScheduleRepository
 from app.modules.schedule.service import ScheduleService
 from app.modules.users.models import User
 from app.modules.vehicles.models import Vehicle
 from app.shared.enums import OrderItemType, OrderStatus
+from app.shared.identifiers import normalize_phone
 
 CRM_COLUMNS = (
     (OrderStatus.NEW, "Новая сделка", "linear-gradient(94.25deg, #6B8CFF 0%, #214ACD 100%)"),
@@ -144,13 +147,15 @@ class CrmService:
             raise NotFoundError("Маркер не найден")
         order.marker = marker
 
-    async def _all_orders(self) -> list[Order]:
+    async def _all_orders(self, *, before=None, limit=None, query=None) -> list[Order]:
         orders, _ = await self.repo.search(
             status=None,
             source=None,
             mechanic_id=None,
-            query=None,
-            limit=500,
+            query=query,
+            board=True,
+            before_id=before,
+            limit=limit,
             offset=0,
         )
         return [order for order in orders if order.status != OrderStatus.CANCELLED]
@@ -266,9 +271,9 @@ class CrmService:
     async def list_deals(self) -> list[CrmOrderRead]:
         return [self._read(order) for order in await self._all_orders()]
 
-    async def columns(self) -> list[CrmColumn]:
+    async def columns(self, **filters) -> list[CrmColumn]:
         grouped: dict[OrderStatus, list[CrmOrderRead]] = {status: [] for status in CRM_STATUSES}
-        for order in await self._all_orders():
+        for order in await self._all_orders(**filters):
             stage = self._stage(order.status)
             if stage in grouped:
                 grouped[stage].append(self._read(order))
@@ -435,16 +440,35 @@ class CrmService:
     async def _new_client(self, data: CrmOrderWrite) -> Client:
         phone = data.phone.strip()
         if phone:
-            existing = (
-                await self.session.execute(
-                    select(Client).where(
-                        Client.organization_id == self.organization_id,
-                        Client.phone == phone,
+            normalized = normalize_phone(phone)
+            matches = (
+                (
+                    await self.session.execute(
+                        select(Client)
+                        .where(
+                            Client.organization_id == self.organization_id,
+                            Client.is_active.is_(True),
+                            or_(
+                                Client.normalized_phone == normalized,
+                                Client.id.in_(
+                                    select(ClientPhone.client_id).where(
+                                        ClientPhone.normalized_phone == normalized
+                                    )
+                                ),
+                            )
+                            if normalized
+                            else Client.phone == phone,
+                        )
+                        .limit(2)
                     )
                 )
-            ).scalar_one_or_none()
-            if existing is not None:
-                return existing
+                .scalars()
+                .all()
+            )
+            if len(matches) > 1:
+                raise BusinessRuleError("Несколько клиентов с этим телефоном. Выберите карточку.")
+            if matches:
+                return matches[0]
         client = Client(
             organization_id=self.organization_id,
             full_name=data.client_name.strip(),
@@ -456,17 +480,41 @@ class CrmService:
         return client
 
     async def _new_vehicle(self, data: CrmOrderWrite, client_id: int | None) -> Vehicle:
-        vin = data.vin.strip()
+        vin = data.vin.strip().upper()
         if vin:
             existing = (
                 await self.session.execute(
                     select(Vehicle).where(
                         Vehicle.organization_id == self.organization_id,
-                        Vehicle.vin == vin,
+                        func.upper(Vehicle.vin) == vin,
                     )
                 )
             ).scalar_one_or_none()
             if existing is not None:
+                return existing
+        if not vin and client_id and data.plate.strip():
+            candidates = (
+                await self.session.scalars(
+                    select(Vehicle)
+                    .where(
+                        Vehicle.organization_id == self.organization_id,
+                        Vehicle.client_id == client_id,
+                        func.upper(func.replace(Vehicle.license_plate, " ", ""))
+                        == data.plate.replace(" ", "").upper(),
+                    )
+                    .limit(2)
+                )
+            ).all()
+            if candidates:
+                existing = candidates[0]
+                if len(candidates) != 1 or any(
+                    value and value.strip().casefold() != (previous or "").casefold()
+                    for value, previous in [
+                        (data.brand, existing.make),
+                        (data.model, existing.model),
+                    ]
+                ):
+                    raise BusinessRuleError("Проверьте автомобиль и укажите VIN")
                 return existing
         vehicle = Vehicle(
             organization_id=self.organization_id,
@@ -494,15 +542,62 @@ class CrmService:
             raise BusinessRuleError(
                 "Новый заказ нельзя сразу завершить: сначала оформите заказ-наряд"
             )
+        await self.session.scalar(
+            select(Organization.id).where(Organization.id == self.organization_id).with_for_update()
+        )
+        scope = self.session.info.get("branch_scope")
+        if scope and scope.has_directory and data.appointment_master_id:
+            mapped = await self._mechanic_ids([data.appointment_master_id])
+            mid = mapped.get(data.appointment_master_id)
+            names = scope.mechanic_branches.get(mid, set())
+            if len(names) == 1 and names <= scope.branches:
+                self.session.info.setdefault("booking_branch", next(iter(names)))
+        key = None
+        if data.operation_key:
+            key = f"{self.current_user.id}:{data.operation_key}"
+            payload = f"{selected_client.id if selected_client else ''}:{data.model_dump_json()}"
+            digest = hashlib.sha256(payload.encode()).hexdigest()
+            previous = await self.session.scalar(
+                select(Order.id).where(
+                    Order.organization_id == self.organization_id, Order.operation_key == key
+                )
+            )
+            if previous:
+                saved = await self.orders.get(previous)
+                if saved.operation_hash != digest:
+                    raise BusinessRuleError("Эта операция уже выполнена с другими параметрами")
+                return self._read(saved)
         client = selected_client
+        if data.client_id:
+            if client and client.id != data.client_id:
+                raise BusinessRuleError("Выбран другой клиент")
+            client = await self.session.scalar(
+                select(Client).where(
+                    Client.id == data.client_id,
+                    Client.organization_id == self.organization_id,
+                    Client.is_active.is_(True),
+                )
+            )
+            if client is None:
+                raise NotFoundError("Клиент не найден")
         if client is None and self._has_client_data(data):
             client = await self._new_client(data)
-        vehicle = (
-            await self._new_vehicle(data, client.id if client else None)
-            if self._has_vehicle_data(data)
-            else None
-        )
-        if selected_client and vehicle and vehicle.client_id not in {None, selected_client.id}:
+        vehicle = None
+        if data.vehicle_id:
+            if not client:
+                raise BusinessRuleError("Выберите клиента")
+            vehicle = await self.session.scalar(
+                select(Vehicle).where(
+                    Vehicle.id == data.vehicle_id,
+                    Vehicle.organization_id == self.organization_id,
+                    Vehicle.client_id == client.id,
+                )
+            )
+            if vehicle is None:
+                raise NotFoundError("Автомобиль клиента не найден")
+        elif self._has_vehicle_data(data):
+            vehicle = await self._new_vehicle(data, client.id if client else None)
+        if client and vehicle and vehicle.client_id not in {None, client.id}:
             raise BusinessRuleError("Автомобиль относится к другому клиенту")
         if client is not None and vehicle is not None and vehicle.client_id is None:
             vehicle.client_id = client.id
@@ -517,6 +612,8 @@ class CrmService:
             ),
             created_by_id=self.current_user.id,
         )
+        if key:
+            order.operation_key, order.operation_hash = key, digest
         if "marker_id" in data.model_fields_set:
             await self._set_marker(order, data.marker_id)
         await self.session.flush()
@@ -526,6 +623,7 @@ class CrmService:
             order = await self._sync_reservation(
                 order, data, allowed_mechanic_ids=allowed_mechanic_ids
             )
+        await self.session.refresh(order, attribute_names=["updated_at"])
         return self._read(order)
 
     async def _load_for_update(self, order_id: int) -> Order:
@@ -542,7 +640,7 @@ class CrmService:
                 Order.id == order_id,
                 Order.organization_id == self.organization_id,
             )
-            .with_for_update()
+            .with_for_update(of=Order)
         )
         order = (await self.session.execute(stmt)).scalar_one_or_none()
         if order is None:
@@ -585,11 +683,11 @@ class CrmService:
             await self.orders.change_status(
                 order.id,
                 data.status,
-                validate_transition=False,
-                require_completion_document=False,
+                validate_transition=data.status == OrderStatus.DONE,
+                require_completion_document=True,
             )
         order = await self.orders.get(order.id)
-        if "reserve_slot" in data.model_fields_set:
+        if "reserve_slot" in data.model_fields_set and order.status != OrderStatus.DONE:
             order = await self._sync_reservation(order, data)
         return self._read(order)
 
@@ -600,8 +698,8 @@ class CrmService:
         order = await self.orders.change_status(
             order_id,
             status,
-            validate_transition=False,
-            require_completion_document=False,
+            validate_transition=status == OrderStatus.DONE,
+            require_completion_document=True,
         )
         return self._read(order)
 

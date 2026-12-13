@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 
 from app.modules.client_auth.phone import normalize_client_phone
 from app.shared.base_schema import StrictModel, TimestampedRead
@@ -52,6 +52,7 @@ class OtpVerify(StrictModel):
 
 
 class ClientAccountRead(TimestampedRead):
+    email: str | None = None
     phone: str
     full_name: str | None
     telegram_id: str | None
@@ -63,6 +64,9 @@ class ClientAccountRead(TimestampedRead):
 
 
 class ClientAccountUpdate(StrictModel):
+    email: EmailStr | None = None
+    consent_transfer: bool | None = None
+    consent_marketing: bool | None = None
     full_name: str = Field(min_length=1, max_length=255)
 
     @field_validator("full_name")

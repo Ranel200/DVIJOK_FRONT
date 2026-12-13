@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -21,8 +22,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app.shared.base_model import Base, IntPKMixin, TimestampMixin
 from app.shared.enums import (
@@ -76,6 +79,9 @@ class Order(Base, IntPKMixin, TimestampMixin):
         ForeignKey("mechanics.id", ondelete="SET NULL"), index=True
     )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    branch: Mapped[str | None] = mapped_column(String(120), index=True)
+    operation_key: Mapped[str | None] = mapped_column(String(96))
+    operation_hash: Mapped[str | None] = mapped_column(String(64))
     marker_id: Mapped[int | None] = mapped_column(
         ForeignKey("order_markers.id", ondelete="SET NULL"), index=True
     )
@@ -119,6 +125,7 @@ class Order(Base, IntPKMixin, TimestampMixin):
         return self.documents[-1] if self.documents else None
 
     __table_args__ = (
+        UniqueConstraint("organization_id", "operation_key", name="uq_order_operation"),
         Index("ix_orders_status_scheduled", "status", "scheduled_at"),
         UniqueConstraint(
             "organization_id",
@@ -185,3 +192,55 @@ class OrderDocument(Base, IntPKMixin, TimestampMixin):
         CheckConstraint("size_bytes > 0", name="ck_order_documents_size_positive"),
         Index("ix_order_documents_order_id", "order_id"),
     )
+
+
+class OrderChange(Base, IntPKMixin):
+    """Operational changes survive technical deletion of the order."""
+
+    __tablename__ = "order_changes"
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
+    order_id: Mapped[int] = mapped_column(index=True)
+    actor_id: Mapped[int | None]
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    action: Mapped[str] = mapped_column(String(12))
+    changes: Mapped[dict] = mapped_column(JSON)
+
+
+@event.listens_for(Order, "after_insert")
+@event.listens_for(Order, "after_update")
+@event.listens_for(Order, "before_delete")
+def record_order_changes(mapper, connection, target):
+    from datetime import UTC
+
+    session = object_session(target)
+    state = inspect(target)
+    action = "delete" if target in session.deleted else "create" if state.pending else "update"
+    changes = {}
+    for key in (
+        "scheduled_at",
+        "branch",
+        "mechanic_id",
+        "client_id",
+        "vehicle_id",
+        "status",
+        "source",
+    ):
+        history = state.attrs[key].history
+        if action == "update" and not history.has_changes():
+            continue
+        old = history.deleted[0] if history.deleted else None
+        new = state.dict.get(key)
+        if action == "delete":
+            old, new = new, None
+        changes[key] = [v.isoformat() if isinstance(v, datetime) else v for v in (old, new)]
+    if changes:
+        connection.execute(
+            OrderChange.__table__.insert().values(
+                organization_id=target.organization_id,
+                order_id=target.id,
+                action=action,
+                actor_id=session.info.get("actor_id"),
+                occurred_at=datetime.now(UTC),
+                changes=changes,
+            )
+        )

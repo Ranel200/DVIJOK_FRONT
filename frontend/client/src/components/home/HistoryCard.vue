@@ -35,6 +35,8 @@
       </div>
 
       <button
+        v-if="orderReady || status !== 'cancelled'"
+        :disabled="!orderReady"
         type="button"
         class="history-card__order"
         :style="{ color: orderColor, borderColor: orderColor }"
@@ -48,6 +50,7 @@
         </span>
       </button>
     </div>
+    <slot />
   </AppBlock>
 </template>
 
@@ -60,6 +63,7 @@ const STATUS_LABELS = {
   new: 'Новая запись',
   in_progress: 'В работе',
   approval: 'Согласование',
+  cancelled: 'Отменено',
   completed: 'Завершено'
 }
 
@@ -71,7 +75,7 @@ const props = defineProps({
   status: {
     type: String,
     required: true,
-    validator: value => ['new', 'in_progress', 'approval', 'completed'].includes(value)
+    validator: value => ['new', 'in_progress', 'approval', 'completed', 'cancelled'].includes(value)
   },
   carBrand: {
     type: String,
@@ -115,7 +119,7 @@ const emit = defineEmits(['open-order'])
 
 const statusLabel = computed(() => STATUS_LABELS[props.status] || props.status)
 
-const carLabel = computed(() => `${props.carBrand} · ${props.carPlate}`)
+const carLabel = computed(() => [props.carBrand, props.carPlate].filter(Boolean).join(' · '))
 
 const amountLabel = computed(() => {
   const formatted = Math.round(props.amount)

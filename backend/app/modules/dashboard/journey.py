@@ -186,7 +186,7 @@ class DashboardData:
             raise NotFoundError("Обращение не найдено")
         return case
 
-    async def load(self):
+    async def load(self, *, summary_only=False):
         org = self.org
         links = {
             row.source_key: row.journey_key
@@ -194,13 +194,26 @@ class DashboardData:
                 await self.db.scalars(select(JourneyLink).where(JourneyLink.organization_id == org))
             ).all()
         }
-        calls = (
-            await self.db.execute(
-                select(Call, Client.full_name)
-                .outerjoin(Client, (Client.id == Call.client_id) & (Client.organization_id == org))
-                .where(Call.organization_id == org)
+        query = (
+            select(Call, Client.full_name)
+            .outerjoin(Client, (Client.id == Call.client_id) & (Client.organization_id == org))
+            .where(Call.organization_id == org)
+        )
+        if summary_only:
+            linked_ids = [
+                int(key[5:]) for key in (*links, *links.values()) if key.startswith("call:")
+            ]
+            query = query.where(
+                (Call.started_at >= self.period.start)
+                | Call.order_id.is_not(None)
+                | Call.id.in_(linked_ids)
+                | Call.id.in_(
+                    select(Task.call_id).where(
+                        Task.organization_id == org, Task.call_id.is_not(None)
+                    )
+                )
             )
-        ).all()
+        calls = (await self.db.execute(query)).all()
         chats = (
             await self.db.execute(
                 select(AvitoChat, Client.full_name, Client.phone)
@@ -242,7 +255,9 @@ class DashboardData:
             known = order_locations[order.id] | self.scope.mechanic_branches.get(
                 order.mechanic_id, set()
             )
-            branch = next(iter(known)) if len(known) == 1 else self.scope.mechanic_branch(None)
+            branch = order.branch or (
+                next(iter(known)) if len(known) == 1 else self.scope.mechanic_branch(None)
+            )
             self.order_locations[order.id] = branch
             self.order_status[order.id] = order.status
             if not self.scope.has("crm") or not self.scope.include(branch, self.branch):

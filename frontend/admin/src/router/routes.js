@@ -47,6 +47,12 @@ const routes = [
         component: () => import('@/pages/DashboardPage.vue'),
         meta: { title: 'Дашборд', requiresAuth: true }
       },
+      ...['branches', 'work-orders'].map(name => ({
+        path: name,
+        name,
+        component: () => import('@/pages/NetworkPage.vue'),
+        meta: { requiresAuth: true, title: name === 'branches' ? 'Филиалы' : 'Заказ-наряды' }
+      })),
       {
         path: 'crm',
         name: 'crm',

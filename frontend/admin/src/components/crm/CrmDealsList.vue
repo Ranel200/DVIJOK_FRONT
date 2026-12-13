@@ -21,7 +21,7 @@
 
       <tr v-for="deal in filteredDeals" :key="deal.id" class="admin-table__row">
         <td class="admin-table__cell admin-table__cell--check">
-          <BaseCheckbox v-model="deal._selected" />
+          <BaseCheckbox v-if="auth.isOwner" v-model="deal._selected" />
         </td>
         <td class="admin-table__cell crm-list__cell--number">
           <div class="crm-list__number">
@@ -74,7 +74,13 @@
       </tr>
 
       <template #footer>
-        <BaseButton color="red" size="lg" :disable="!hasSelected" @click="onDeleteSelected">
+        <BaseButton
+          v-if="auth.isOwner"
+          color="red"
+          size="lg"
+          :disable="!hasSelected"
+          @click="onDeleteSelected"
+        >
           Удалить выбранные
         </BaseButton>
       </template>
@@ -105,6 +111,7 @@
           </button>
           <button
             type="button"
+            v-if="auth.isOwner"
             class="crm-menu__item crm-menu__item--danger"
             role="menuitem"
             @click="onDeleteDeal"
@@ -121,6 +128,7 @@
 </template>
 
 <script setup>
+import { useAuthStore } from '@/stores/auth.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AdminTable from '@/components/ui/AdminTable.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -151,6 +159,7 @@ const props = defineProps({
   }
 })
 
+const auth = useAuthStore()
 const emit = defineEmits(['delete', 'delete-selected', 'edit', 'open'])
 
 const menuDealId = ref(null)

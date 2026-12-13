@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from app.modules.avito.models import AvitoChat, AvitoMessage
 from app.modules.call_center.models import Call, TelephonySettings
 from app.modules.dashboard.journey import APPROVAL, STAGES
-from app.modules.dashboard.models import AccountingSync, Settlement
+from app.modules.dashboard.models import AccountingSync, PaymentCoverage, Settlement
 from app.modules.dashboard.scope import utc
 from app.modules.mechanics.models import Mechanic
 from app.modules.schedule.models import MechanicBlock
@@ -173,9 +173,16 @@ async def payments(data):
         "updated_at": updated,
         "stale": data.now - updated > dt.timedelta(hours=24),
     }
-    if utc(config.covered_from) > data.period.start or utc(config.covered_to) < min(
-        data.now, data.period.end
-    ):
+    coverage = await data.db.scalar(
+        select(PaymentCoverage.id)
+        .where(
+            PaymentCoverage.organization_id == data.org,
+            PaymentCoverage.covered_from <= data.period.start,
+            PaymentCoverage.covered_to >= min(data.now, data.period.end),
+        )
+        .limit(1)
+    )
+    if coverage is None:
         return None, {**source, "status": "partial"}
     rows = (
         await data.db.scalars(
@@ -199,12 +206,9 @@ async def source_info(data):
         stamp = await data.db.scalar(
             select(func.max(Call.event_at)).where(
                 Call.organization_id == data.org,
-                Call.id.in_(
-                    [
-                        entry.source.id
-                        for entry in data.entries.values()
-                        if isinstance(entry.source, Call)
-                    ]
+                Call.branch.in_([data.branch] if data.branch else data.scope.branches)
+                | (
+                    (Call.branch == "") & data.scope.include(data.scope.default_branch, data.branch)
                 ),
             )
         )

@@ -513,6 +513,8 @@ class OrderService:
         order = await self.get(order_id)
         if new_status == order.status:
             return order
+        if order.status in {OrderStatus.CANCELLED, OrderStatus.DONE}:
+            raise BusinessRuleError("Закрытый заказ нельзя переместить")
         if validate_transition and new_status not in ALLOWED_TRANSITIONS.get(order.status, set()):
             raise BusinessRuleError(
                 f"Недопустимый переход статуса: {order.status.value} → {new_status.value}"
@@ -521,9 +523,22 @@ class OrderService:
             raise BusinessRuleError(
                 "Для перевода заказа в статус «Готово» сначала оформите заказ-наряд"
             )
+        if new_status == OrderStatus.CANCELLED:
+            await self.session.execute(
+                delete(ScheduleSlot).where(
+                    ScheduleSlot.organization_id == self.organization_id,
+                    ScheduleSlot.order_id == order.id,
+                )
+            )
         order.status = new_status
         self.session.add(
-            OrderStatusEvent(order_id=order.id, status=new_status.value, occurred_at=_now())
+            OrderStatusEvent(
+                order_id=order.id,
+                status=new_status.value,
+                occurred_at=_now(),
+                actor_id=self.session.info.get("actor_id"),
+                reason=self.session.info.get("cancellation_reason"),
+            )
         )
         if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
             order.started_at = _now()
@@ -782,9 +797,10 @@ justify-content:space-between;margin-top:64px}} @media print{{body{{margin:12mm}
         return result
 
     async def delete(self, order_id: int) -> None:
-        order = await self.repo.get(order_id)
-        if order is None:
-            raise NotFoundError("Заказ не найден")
+        await self.lock(order_id)
+        order = await self.get(order_id)
+        if order.status in {OrderStatus.CANCELLED, OrderStatus.DONE} or order.documents:
+            raise BusinessRuleError("Заказ с документами или завершённой историей нельзя удалить")
         # A client reservation has a separate schedule row. The foreign key is
         # intentionally nullable for manual schedule slots, so remove only the
         # slot attached to this order before the order itself is deleted.
@@ -794,4 +810,8 @@ justify-content:space-between;margin-top:64px}} @media print{{body{{margin:12mm}
                 ScheduleSlot.order_id == order.id,
             )
         )
+        from app.modules.network.models import Offer
+
+        if await self.session.scalar(select(Offer.id).where(Offer.order_id == order.id).limit(1)):
+            raise BusinessRuleError("У заказа есть согласования. Используйте отмену")
         await self.repo.delete(order)

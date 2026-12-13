@@ -1,11 +1,12 @@
 """Frontend-oriented CRM API for the administrative application."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_feature
+from app.core.dependencies import get_current_user, require_feature, require_owner
 from app.modules.crm.schemas import (
+    Cancellation,
     CrmBulkDelete,
     CrmClientBrief,
     CrmColumn,
@@ -70,9 +71,12 @@ async def list_crm_clients(
 
 @router.get("/columns", response_model=list[CrmColumn])
 async def list_crm_columns(
+    before: int | None = Query(None, gt=0),
+    limit: int | None = Query(None, ge=1, le=500),
+    query: str | None = Query(None, max_length=120),
     service: CrmService = Depends(get_crm_service),
 ) -> list[CrmColumn]:
-    return await service.columns()
+    return await service.columns(before=before, limit=limit, query=query)
 
 
 @router.get("/deals", response_model=list[CrmOrderRead])
@@ -111,6 +115,7 @@ async def create_crm_order(
 
 @router.delete(
     "/orders/bulk",
+    dependencies=[Depends(require_owner)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_crm_orders(
@@ -126,6 +131,16 @@ async def get_crm_order(
     service: CrmService = Depends(get_crm_service),
 ) -> CrmOrderRead:
     return await service.get(order_id)
+
+
+@router.post("/orders/{order_id}/cancel", response_model=CrmOrderRead)
+async def cancel_order(
+    order_id: int, payload: Cancellation, service: CrmService = Depends(get_crm_service)
+):
+    from app.shared.enums import OrderStatus
+
+    service.session.info["cancellation_reason"] = payload.reason
+    return await service.change_status(order_id, OrderStatus.CANCELLED)
 
 
 @router.put(
@@ -154,6 +169,7 @@ async def update_crm_order_status(
 
 @router.delete(
     "/orders/{order_id}",
+    dependencies=[Depends(require_owner)],
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_crm_order(

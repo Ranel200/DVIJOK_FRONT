@@ -26,7 +26,7 @@ from app.modules.schedule.schemas import (
 )
 from app.modules.services.models import Service
 from app.modules.users.models import User
-from app.shared.enums import UserRole
+from app.shared.enums import OrderStatus, UserRole
 
 _DEFAULT_WORKING_HOURS = [
     WorkingHoursInterval(
@@ -97,14 +97,18 @@ class ScheduleService:
             raise NotFoundError("Мастер не найден")
         return mechanic
 
-    async def _ensure_order(self, order_id: int | None) -> None:
+    async def _ensure_order(self, order_id: int | None) -> Order | None:
         if order_id is None:
             return
         stmt = select(Order).where(
             Order.id == order_id, Order.organization_id == self.organization_id
         )
-        if (await self.session.execute(stmt)).scalar_one_or_none() is None:
+        order = await self.session.scalar(stmt.with_for_update(of=Order))
+        if order is None:
             raise NotFoundError("Заказ не найден")
+        if order.status in {OrderStatus.CANCELLED, OrderStatus.DONE}:
+            raise BusinessRuleError("Нельзя записать закрытый заказ")
+        return order
 
     async def _ensure_free(
         self,
@@ -234,6 +238,48 @@ class ScheduleService:
         if self._overlaps_recurring_break(mechanic, start, end, timezone):
             raise BusinessRuleError("Выбранное время пересекается с перерывом мастера")
 
+    async def _assign_branch(self, order, mechanic_id):
+        from app.modules.avito.models import AvitoProfile
+        from app.modules.dashboard.scope import MAIN_BRANCH
+
+        from app.modules.network.models import Workshop
+
+        points = (
+            await self.session.scalars(
+                select(Workshop).where(Workshop.organization_id == self.organization_id)
+            )
+        ).all()
+        if points:
+            names = [
+                w.name
+                for w in points
+                if w.config["active"] and mechanic_id in w.config["mechanics"]
+            ]
+            if len(names) != 1:
+                raise BusinessRuleError("Назначьте мастеру активный филиал")
+            requested = self.session.info.get("booking_branch")
+            if requested and names[0] != requested:
+                raise BusinessRuleError("Мастер другого филиала")
+            order.branch = names[0]
+            return
+        profiles = (
+            await self.session.scalars(
+                select(AvitoProfile).where(AvitoProfile.organization_id == self.organization_id)
+            )
+        ).all()
+        matches = {
+            name
+            for profile in profiles
+            for name, ids in profile.branch_mechanics.items()
+            if mechanic_id in ids
+        }
+        if len(matches) > 1:
+            raise BusinessRuleError("Мастер назначен нескольким филиалам")
+        if matches:
+            order.branch = next(iter(matches))
+        elif not profiles and not order.branch:
+            order.branch = MAIN_BRANCH
+
     async def reserve(
         self,
         *,
@@ -244,8 +290,9 @@ class ScheduleService:
         title: str | None = None,
     ) -> ScheduleSlot:
         """Атомарный explicit reservation выбранного frontend слота."""
+        order = await self._ensure_order(order_id)
         await self._ensure_mechanic(mechanic_id, lock=True)
-        await self._ensure_order(order_id)
+        await self._assign_branch(order, mechanic_id)
         end_time = start_time + dt.timedelta(minutes=duration_minutes)
         await self._ensure_within_working_hours(mechanic_id, start_time, end_time)
         await self._ensure_free(mechanic_id, start_time, end_time)
@@ -375,8 +422,13 @@ class ScheduleService:
         return slot
 
     async def create_slot(self, data: SlotCreate) -> ScheduleSlot:
+        order = await self._ensure_order(data.order_id)
         await self._ensure_mechanic(data.mechanic_id, lock=True)
-        await self._ensure_order(data.order_id)
+        if order:
+            if await self.repo.get_slot_by_order(order.id):
+                raise BusinessRuleError("У заказа уже есть запись. Перенесите её.")
+            await self._assign_branch(order, data.mechanic_id)
+            order.scheduled_at, order.mechanic_id = data.start_time, data.mechanic_id
         await self._ensure_within_working_hours(data.mechanic_id, data.start_time, data.end_time)
         await self._ensure_free(data.mechanic_id, data.start_time, data.end_time)
         return await self.repo.add_slot(
@@ -396,19 +448,33 @@ class ScheduleService:
         new_mechanic = payload.get("mechanic_id", slot.mechanic_id)
         new_start = payload.get("start_time", slot.start_time)
         new_end = payload.get("end_time", slot.end_time)
+        if not new_mechanic or not new_start or not new_end:
+            raise BusinessRuleError("Выберите мастера, начало и конец записи")
         if new_end <= new_start:
             raise BusinessRuleError("end_time должно быть позже start_time")
-        if "order_id" in payload:
-            await self._ensure_order(payload["order_id"])
+        if payload.get("order_id", slot.order_id) != slot.order_id:
+            raise BusinessRuleError("Нельзя менять заказ существующей записи")
+        order = await self._ensure_order(slot.order_id)
         await self._ensure_mechanic(new_mechanic, lock=True)
+        if {"mechanic_id", "start_time", "end_time"} & payload.keys():
+            await self._ensure_within_working_hours(new_mechanic, new_start, new_end)
         await self._ensure_free(new_mechanic, new_start, new_end, exclude_slot_id=slot_id)
+        if order:
+            await self._assign_branch(order, new_mechanic)
+            order.scheduled_at, order.mechanic_id = new_start, new_mechanic
         for field, value in payload.items():
             setattr(slot, field, value)
         await self.session.flush()
+        await self.session.refresh(slot, attribute_names=["updated_at"])
         return slot
 
     async def delete_slot(self, slot_id: int) -> None:
-        await self.repo.delete_slot(await self.get_slot(slot_id))
+        slot = await self.get_slot(slot_id)
+        order = await self._ensure_order(slot.order_id)
+        if order:
+            order.scheduled_at = None
+            order.mechanic_id = None
+        await self.repo.delete_slot(slot)
 
     # ── Блокировки ─────────────────────────────────────────
     async def create_block(self, data: BlockCreate) -> MechanicBlock:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_roles
+from app.core.dependencies import get_current_user, require_feature
 from app.core.pagination import Page, PaginationParams
 from app.modules.clients.repository import ClientRepository
 from app.modules.clients.schemas import (
@@ -23,7 +23,7 @@ from app.shared.enums import ClientType, UserRole
 router = APIRouter(
     prefix="/clients",
     tags=["clients"],
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MANAGER))],
+    dependencies=[Depends(require_feature("crm", UserRole.ADMIN, UserRole.MANAGER))],
 )
 
 

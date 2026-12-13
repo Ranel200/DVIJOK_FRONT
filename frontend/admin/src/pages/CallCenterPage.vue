@@ -870,6 +870,7 @@ async function saveDialog() {
 function openBooking() {
   const record = detail.value
   bookingClient.value = {
+    clientId: record.client.id,
     clientName: record.client.name,
     phone: record.client.phone,
     status: 'primary',

@@ -3,6 +3,7 @@
     <ClientHeader title="Настройки" />
 
     <div class="settings__body">
+      <p v-if="profileError" role="alert">{{ profileError }}</p>
       <template v-if="isEditing">
         <div class="settings__edit">
           <button type="button" class="settings__back" @click="cancelEdit">
@@ -24,7 +25,8 @@
                   block
                 />
                 <BaseField
-                  v-model="form.phone"
+                  :model-value="form.phone"
+                  readonly
                   type="tel"
                   label="Номер телефона"
                   placeholder="+7 999 999 99 99"
@@ -86,7 +88,9 @@
           <div class="settings__list">
             <div v-for="item in consentItems" :key="item.key" class="settings-consent">
               <BaseSwitcher
-                v-model="consents[item.key]"
+                :model-value="consents[item.key]"
+                :disable="saving || !['transfer', 'marketing'].includes(item.key)"
+                @update:model-value="value => changeConsent(item.key, value)"
                 class="settings-consent__switch"
                 :aria-label="item.title"
               />
@@ -218,13 +222,15 @@ const consents = reactive({
 })
 
 const displayPhone = computed(() => form.phone?.trim() || '+7 999 999 99 99')
-const displayEmail = computed(() => form.email?.trim() || 'pochta@mail.ru')
+const displayEmail = computed(() => form.email?.trim() || '')
 
 const consentItems = computed(() => [
   {
     key: 'marketing',
     title: 'Согласие на рассылки',
-    description: `На почту ${displayEmail.value} будут приходить уведомления и рекламные материалы.`
+    description: displayEmail.value
+      ? `Рассылка на ${displayEmail.value}`
+      : 'Укажите адрес почты в профиле'
   },
   {
     key: 'transfer',
@@ -320,7 +326,23 @@ function cancelEdit() {
   isEditing.value = false
 }
 
+const profileError = ref('')
+async function changeConsent(key, value) {
+  if (saving.value) return
+  profileError.value = ''
+  saving.value = true
+  try {
+    await authStore.updateProfile({ [key]: value })
+  } catch {
+    profileError.value = 'Не удалось сохранить согласие. Повторите попытку.'
+    syncConsentsFromUser()
+  } finally {
+    saving.value = false
+  }
+}
+
 async function onSave() {
+  profileError.value = ''
   if (saving.value) return
   saving.value = true
   try {
@@ -330,6 +352,8 @@ async function onSave() {
       email: form.email.trim()
     })
     successOpen.value = true
+  } catch {
+    profileError.value = 'Не удалось сохранить профиль. Проверьте данные.'
   } finally {
     saving.value = false
   }

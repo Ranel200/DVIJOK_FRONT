@@ -226,16 +226,12 @@ async def test_crm_create_list_columns_and_update(auth_client):
         "waiting",
         "done",
     ]
-    diagnostics = next(
-        column for column in columns.json() if column["id"] == "diagnostics"
-    )
+    diagnostics = next(column for column in columns.json() if column["id"] == "diagnostics")
     assert diagnostics["items"][0]["id"] == created["id"]
 
     payload["status"] = "approval"
     payload["description"] = "Согласовать стоимость"
-    updated_response = await auth_client.put(
-        f"{API}/crm/orders/{created['id']}", json=payload
-    )
+    updated_response = await auth_client.put(f"{API}/crm/orders/{created['id']}", json=payload)
     assert updated_response.status_code == 200, updated_response.text
     updated = updated_response.json()
     assert updated["status"] == "approval"
@@ -280,14 +276,8 @@ async def test_crm_explicit_booking_chooses_free_master_and_is_atomic(auth_clien
         f"{API}/schedule/calendar", params={"weekStart": day.isoformat()}
     )
     assert calendar.status_code == 200, calendar.text
-    selected_day = next(
-        item for item in calendar.json()["days"] if item["date"] == day.isoformat()
-    )
-    busy = next(
-        block
-        for block in selected_day["slots"]["10:00"]
-        if block["status"] == "busy"
-    )
+    selected_day = next(item for item in calendar.json()["days"] if item["date"] == day.isoformat())
+    busy = next(block for block in selected_day["slots"]["10:00"] if block["status"] == "busy")
     assert busy["orderId"] == created["id"]
     assert busy["employeeUserId"] == employee["id"]
 
@@ -353,8 +343,11 @@ async def test_crm_status_can_move_between_any_columns_and_delete(auth_client):
     payload["status"] = "new"
     created = (await auth_client.post(f"{API}/crm/orders", json=payload)).json()
 
+    premature = await auth_client.patch(
+        f"{API}/crm/orders/{created['id']}/status", json={"status": "done"}
+    )
+    assert premature.status_code == 422
     statuses = [
-        "done",
         "new",
         "waiting",
         "primary",
@@ -383,13 +376,9 @@ async def test_crm_status_can_move_between_any_columns_and_delete(auth_client):
     assert missing.status_code == 404
 
 
-async def test_crm_delete_releases_linked_schedule_slot(
-    auth_client, session_factory, organization
-):
+async def test_crm_delete_releases_linked_schedule_slot(auth_client, session_factory, organization):
     employee, service = await _crm_refs(auth_client)
-    created = (
-        await auth_client.post(f"{API}/crm/orders", json=_payload(employee, service))
-    ).json()
+    created = (await auth_client.post(f"{API}/crm/orders", json=_payload(employee, service))).json()
 
     async with session_factory() as session:
         slot = ScheduleSlot(
@@ -408,3 +397,48 @@ async def test_crm_delete_releases_linked_schedule_slot(
 
     async with session_factory() as session:
         assert await session.get(ScheduleSlot, slot_id) is None
+
+
+async def test_crm_replay_and_normalized_identity(auth_client):
+    path = f"{API}/crm/orders"
+    draft = {
+        "clientName": "Аудит",
+        "phone": "+79991112233",
+        "plate": "А111АА116",
+        "brand": "Lada",
+        "model": "Vesta",
+        "operationKey": "first-operation-001",
+    }
+    created = await auth_client.post(path, json=draft)
+    assert created.status_code == 201, created.text
+    replay = await auth_client.post(path, json=draft)
+    assert replay.json()["id"] == created.json()["id"]
+    changed = await auth_client.post(path, json={**draft, "description": "changed"})
+    assert changed.status_code == 422
+    second = await auth_client.post(
+        path, json={**draft, "operationKey": "second-operation-02", "phone": "+7 999 111-22-33"}
+    )
+    assert second.status_code == 201, second.text
+    assert len((await auth_client.get(f"{API}/crm/clients")).json()) == 1
+    assert len((await auth_client.get(f"{API}/crm/deals")).json()) == 2
+
+
+async def test_cancel_keeps_order_and_frees_reservation(auth_client):
+    employee, service = await _crm_refs(auth_client)
+    payload = {
+        **_payload(employee, service),
+        "date": _future_weekday().isoformat(),
+        "reserveSlot": True,
+        "appointmentMasterId": employee["id"],
+    }
+    path = f"{API}/crm/orders"
+    booked = await auth_client.post(path, json=payload)
+    assert booked.status_code == 201, booked.text
+    url = f"{path}/{booked.json()['id']}"
+    cancelled = await auth_client.post(f"{url}/cancel", json={"reason": "Замена времени"})
+    assert cancelled.status_code == 200, cancelled.text
+    assert (await auth_client.get(url)).json()["status"] == "cancelled"
+    listing = (await auth_client.get(f"{API}/clients")).json()["items"]
+    assert listing[0]["stats"]["visits_count"] == 0
+    assert (await auth_client.delete(url)).status_code == 422
+    assert (await auth_client.post(path, json=payload)).status_code == 201

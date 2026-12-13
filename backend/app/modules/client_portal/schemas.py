@@ -223,6 +223,7 @@ class FrontendBookingClient(ClientUiModel):
 
 
 class FrontendBookingCreate(ClientUiModel):
+    reschedule_id: int | None = Field(default=None, gt=0, alias="rescheduleId")
     # shopId/carId/masterId — старый контракт. branchId/client/specialistId —
     # текущий клиентский frontend. Оба варианта остаются рабочими.
     shop_id: int | None = Field(default=None, alias="shopId")
@@ -394,9 +395,11 @@ class SpecialistDirectoryRead(ClientUiModel):
 
 
 class ClientHistoryItem(ClientUiModel):
+    shop_id: str = Field(alias="shopId")
+    can_reschedule: bool = Field(alias="canReschedule")
     id: str
     title: str
-    status: Literal["new", "in_progress", "approval", "completed"]
+    status: Literal["new", "in_progress", "approval", "completed", "cancelled"]
     car_brand: str = Field(alias="carBrand")
     car_plate: str = Field(alias="carPlate")
     service_name: str = Field(alias="serviceName")
@@ -410,4 +413,5 @@ class ClientHistoryItem(ClientUiModel):
 
 
 class ClientHistoryRead(ClientUiModel):
+    more: bool = False
     items: list[ClientHistoryItem]

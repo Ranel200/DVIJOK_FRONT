@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -25,6 +26,7 @@ class AvitoProfile(Base, IntPKMixin, TimestampMixin):
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(120))
+    poll_offset: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     account_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     encrypted_credentials: Mapped[str | None] = mapped_column(Text)
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -76,6 +78,9 @@ class AvitoMessage(Base, IntPKMixin, TimestampMixin):
         Index("ix_avito_messages_thread", "chat_id", "sent_at", "id"),
     )
 
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), index=True
+    )
     chat_id: Mapped[int] = mapped_column(ForeignKey("avito_chats.id", ondelete="CASCADE"))
     external_id: Mapped[str | None] = mapped_column(String(150))
     operation_key: Mapped[str | None] = mapped_column(String(160))

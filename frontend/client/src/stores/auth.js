@@ -58,12 +58,12 @@ export const useAuthStore = defineStore('auth', () => {
   async function updateProfile(payload = {}) {
     if (!user.value) return null
     const savedUser = await authApi.updateProfile({
+      ...payload,
       name: payload.name ?? user.value.name
     })
     user.value = {
       ...user.value,
-      ...savedUser,
-      email: payload.email ?? user.value.email
+      ...savedUser
     }
     return user.value
   }
